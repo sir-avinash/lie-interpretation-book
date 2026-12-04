@@ -53,17 +53,17 @@ notebooks/src/     notebook sources; built to notebooks/*.ipynb
 skills/            one skill per chapter (all but Chapter 13)
 case_studies/      the robot model library (case_studies/robots) and its README, read by Chapter 13
 tools/             build script, terminology check, notebook builder, figure kit
-docs/              the built site (GitHub Pages serves this directory)
+docs/              the built site (the Pages workflow rebuilds and deploys it; book.pdf is not committed)
 AUTHORING.md       how chapters are written: voice, markup, figures
 terms.toml         vocabulary and notation rules (python tools/check_terms.py)
 ```
 
 ## Build
 
-Requires Python 3.11 or later (tested on 3.13), Pandoc 3 and Node.js.
+Requires Python 3.11 or later (tested on 3.13), Pandoc 3, Node.js, and ffmpeg (only to render the animations).
 
 ```bash
-pip install numpy scipy sympy matplotlib nbformat nbclient ipykernel geomech
+pip install numpy scipy sympy matplotlib nbformat nbclient ipykernel geomech pypdf
 ```
 
 ```bash
@@ -95,6 +95,8 @@ python tools/build.py
 ```
 
 The build fails on a broken cross-reference, a duplicate label, a missing figure or a LaTeX error. Open `docs/index.html` to read the result.
+
+The published site and PDF are built by `.github/workflows/pages.yml` on every push to `main` and deployed to GitHub Pages (Settings, Pages, Source: GitHub Actions). The PDF is not committed: build it locally with the last command, or download it from the site.
 
 ## Contributing a chapter
 

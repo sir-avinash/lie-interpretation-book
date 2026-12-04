@@ -230,7 +230,7 @@ def horizon_frame(t):
 
 
 def horizon():
-    animate(horizon_frame, OUT / "ch11-horizon.gif", OUT / "ch11-horizon-strip.png", n=88, fps=11,
+    animate(horizon_frame, OUT / "ch11-horizon.mp4", OUT / "ch11-horizon-strip.png", n=88, fps=11,
             width_px=760, stills=(0.0, 0.42, 0.6, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -312,7 +312,7 @@ def cone_frame(t):
 
 
 def cone():
-    animate(cone_frame, OUT / "ch11-cone.gif", OUT / "ch11-cone-strip.png", n=84, fps=10,
+    animate(cone_frame, OUT / "ch11-cone.mp4", OUT / "ch11-cone-strip.png", n=84, fps=10,
             width_px=620, stills=(0.0, 0.3, 0.55, 1.0), strip_px=760, strip_cols=2)
 
 

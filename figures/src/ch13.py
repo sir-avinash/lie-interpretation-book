@@ -289,8 +289,8 @@ def gallery_frame(t):
 
 
 def gallery():
-    animate(gallery_frame, OUT / "ch13-gallery.gif", OUT / "ch13-gallery-strip.png", n=N_GALLERY, fps=12,
-            width_px=860, stills=(0.7,), strip_px=1500, hold=1.0, colors=96)
+    animate(gallery_frame, OUT / "ch13-gallery.mp4", OUT / "ch13-gallery-strip.png", n=N_GALLERY, fps=12,
+            width_px=860, stills=(0.7,), strip_px=1500, hold=1.0)
 
 
 # ------------------------------------------------------------- the pipeline
@@ -385,7 +385,7 @@ def skater_frame(t):
 
 
 def skater():
-    animate(skater_frame, OUT / "ch13-skater.gif", OUT / "ch13-skater-strip.png", n=N_SKATE, fps=12, width_px=720,
+    animate(skater_frame, OUT / "ch13-skater.mp4", OUT / "ch13-skater-strip.png", n=N_SKATE, fps=12, width_px=720,
             stills=(0.0, 1.0), strip_px=900, strip_cols=1, hold=1.6)
 
 

@@ -4,3 +4,4 @@ __pycache__/
 .ipynb_checkpoints/
 verify/*_cache.*
 verify/*.pkl
+docs/book.pdf

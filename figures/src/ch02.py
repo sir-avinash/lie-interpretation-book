@@ -182,7 +182,7 @@ def puzzle_frame(t):
 
 
 def puzzle():
-    animate(puzzle_frame, OUT / "ch02-puzzle.gif", OUT / "ch02-puzzle-strip.png", n=110, fps=12,
+    animate(puzzle_frame, OUT / "ch02-puzzle.mp4", OUT / "ch02-puzzle-strip.png", n=110, fps=12,
             width_px=720, stills=(0.0, 0.34, 0.62, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -265,7 +265,7 @@ def tangent_frame(t):
 
 
 def tangent():
-    animate(tangent_frame, OUT / "ch02-tangent.gif", OUT / "ch02-tangent-strip.png", n=84, fps=12,
+    animate(tangent_frame, OUT / "ch02-tangent.mp4", OUT / "ch02-tangent-strip.png", n=84, fps=12,
             width_px=700, stills=(0.0, 0.42, 0.62, 1.0), strip_px=880, strip_cols=2, hold=2.0)
 
 
@@ -329,7 +329,7 @@ def flat_frame(t):
 
 
 def flat():
-    animate(flat_frame, OUT / "ch02-flat.gif", OUT / "ch02-flat-strip.png", n=84, fps=12,
+    animate(flat_frame, OUT / "ch02-flat.mp4", OUT / "ch02-flat-strip.png", n=84, fps=12,
             width_px=700, stills=(0.0, 0.36, 0.56, 1.0), strip_px=880, strip_cols=2, hold=2.0)
 
 
@@ -434,7 +434,7 @@ def turntable_frame(t):
 
 
 def turntable():
-    animate(turntable_frame, OUT / "ch02-turntable.gif", OUT / "ch02-turntable-strip.png", n=TT_FRAMES, fps=TT_FPS,
+    animate(turntable_frame, OUT / "ch02-turntable.mp4", OUT / "ch02-turntable-strip.png", n=TT_FRAMES, fps=TT_FPS,
             width_px=720, stills=(0.0, 0.3, 0.52, 1.0), strip_px=900, strip_cols=2, hold=1.5)
 
 
@@ -514,7 +514,7 @@ def expmap_frame(t):
 
 
 def expmap():
-    animate(expmap_frame, OUT / "ch02-expmap.gif", OUT / "ch02-expmap-strip.png", n=84, fps=12,
+    animate(expmap_frame, OUT / "ch02-expmap.mp4", OUT / "ch02-expmap-strip.png", n=84, fps=12,
             width_px=720, stills=(0.0, 0.42, 0.62, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -585,7 +585,7 @@ def noncommute_frame(t):
 
 
 def noncommute():
-    animate(noncommute_frame, OUT / "ch02-noncommute.gif", OUT / "ch02-noncommute-strip.png", n=110, fps=12,
+    animate(noncommute_frame, OUT / "ch02-noncommute.mp4", OUT / "ch02-noncommute-strip.png", n=110, fps=12,
             width_px=720, stills=(0.0, 0.33, 0.64, 0.86), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -700,7 +700,7 @@ def steps_frame(t):
 
 
 def steps():
-    animate(steps_frame, OUT / "ch02-steps.gif", OUT / "ch02-steps-strip.png", n=84, fps=12,
+    animate(steps_frame, OUT / "ch02-steps.mp4", OUT / "ch02-steps-strip.png", n=84, fps=12,
             width_px=700, stills=(0.0, 0.32, 0.6, 1.0), strip_px=880, strip_cols=2, hold=2.0)
 
 
@@ -864,7 +864,7 @@ def comb_frame(t):
 def comb():
     from figkit import animate
 
-    animate(comb_frame, OUT / "ch02-comb.gif", OUT / "ch02-comb-strip.png", n=96, fps=14,
+    animate(comb_frame, OUT / "ch02-comb.mp4", OUT / "ch02-comb-strip.png", n=96, fps=14,
             width_px=760, stills=(0.16, 0.45, 0.8, 1.0), strip_px=900, strip_cols=2)
 
 

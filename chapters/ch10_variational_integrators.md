@@ -15,7 +15,7 @@ The first simulation uses the best method of [](#sec4-integrate): fourth-order R
 
 The second simulation uses a second-order method at $h = 0.02$ s, so that both evaluate the gravity torque equally often. After one second its attitude is off by 0.68°. At equal step sizes fourth-order Runge-Kutta is a thousand times more accurate. Yet after an hour its energy has never been more than 0.027 J from the true value, the same band as in the first minute, and the pendulum is still swinging ([](#fig10-hour)).
 
-![The puzzle of this chapter. The same 3D pendulum, simulated for an hour by two methods that evaluate the gravity torque equally often. Watch the bars: they show the energy above rest. Left: fourth-order Runge-Kutta with the exponential update, $h = 0.08$ s. Right: the second-order variational integrator of [](#sec10-lgvi), $h = 0.02$ s. Both keep $R$ on $\SO(3)$ to rounding. Only one of them still has a swinging pendulum.](figures/ch10-hour-strip.png){#fig10-hour anim="figures/ch10-hour.gif"}
+![The puzzle of this chapter. The same 3D pendulum, simulated for an hour by two methods that evaluate the gravity torque equally often. Watch the bars: they show the energy above rest. Left: fourth-order Runge-Kutta with the exponential update, $h = 0.08$ s. Right: the second-order variational integrator of [](#sec10-lgvi), $h = 0.02$ s. Both keep $R$ on $\SO(3)$ to rounding. Only one of them still has a swinging pendulum.](figures/ch10-hour-strip.png){#fig10-hour anim="figures/ch10-hour.mp4"}
 
 How can the less accurate method be the better one? And if staying on the manifold is not what protects the energy, as [](#fig4-integrators) already showed, what does?
 
@@ -35,7 +35,7 @@ $$
 
 Run each for ten seconds ([](#fig10-three)). Explicit Euler pumps energy in: the pendulum swings higher each time, goes over the top at 5.4 s, and ends with 28.5 J. Implicit Euler drains it: 0.05 J is left and the swing has shrunk to 8.5°. Störmer-Verlet stays between 4.877 and 4.905 J. Run it for 20 000 s, which is 400 000 steps, and the band is the same 0.028 J. Halve the step and the band shrinks by a factor of 4.00.
 
-![Three pendulums released from 60° and stepped with $h = 0.05$ s by the three rules of [](#eq10-three). The bars show the energy, with the true value marked. Explicit Euler gains energy and goes over the top. Implicit Euler loses it and hangs still. Störmer-Verlet keeps swinging to the same height.](figures/ch10-three-strip.png){#fig10-three anim="figures/ch10-three.gif"}
+![Three pendulums released from 60° and stepped with $h = 0.05$ s by the three rules of [](#eq10-three). The bars show the energy, with the true value marked. Explicit Euler gains energy and goes over the top. Implicit Euler loses it and hangs still. Störmer-Verlet keeps swinging to the same height.](figures/ch10-three-strip.png){#fig10-three anim="figures/ch10-three.mp4"}
 
 Plot $p$ against $\theta$ and the difference becomes a picture ([](#fig10-phase)). The true motion is a closed curve. Explicit Euler spirals out, implicit Euler spirals in, and the Störmer-Verlet points lie on a closed curve that is not quite the true one.
 

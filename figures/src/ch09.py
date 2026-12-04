@@ -129,7 +129,7 @@ def hand_frame(t):
 
 
 def hand():
-    animate(hand_frame, OUT / "ch09-hand.gif", OUT / "ch09-hand-strip.png", n=HAND_N, fps=14, width_px=640,
+    animate(hand_frame, OUT / "ch09-hand.mp4", OUT / "ch09-hand-strip.png", n=HAND_N, fps=14, width_px=640,
             stills=(0.0, 0.085, 0.17, 0.25), strip_px=760, strip_cols=2)
 
 
@@ -195,7 +195,7 @@ def eight_frame(t):
 
 
 def eight():
-    animate(eight_frame, OUT / "ch09-eight.gif", OUT / "ch09-eight-strip.png", n=96, fps=12, width_px=640,
+    animate(eight_frame, OUT / "ch09-eight.mp4", OUT / "ch09-eight-strip.png", n=96, fps=12, width_px=640,
             stills=(0.12, 0.38, 0.64, 0.95), strip_px=760, strip_cols=2)
 
 
@@ -324,7 +324,7 @@ def chain_frame(t):
 
 
 def chain():
-    animate(chain_frame, OUT / "ch09-chain.gif", OUT / "ch09-chain-strip.png", n=110, fps=12, width_px=640,
+    animate(chain_frame, OUT / "ch09-chain.mp4", OUT / "ch09-chain-strip.png", n=110, fps=12, width_px=640,
             stills=(0.04, 0.17, 0.5, 0.8), strip_px=760, strip_cols=2)
 
 

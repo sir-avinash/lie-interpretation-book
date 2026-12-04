@@ -182,7 +182,7 @@ def feedforward_frame(t):
 
 
 def feedforward():
-    animate(feedforward_frame, OUT / "ch15-feedforward.gif", OUT / "ch15-feedforward-strip.png", n=80, fps=10,
+    animate(feedforward_frame, OUT / "ch15-feedforward.mp4", OUT / "ch15-feedforward-strip.png", n=80, fps=10,
             width_px=700, stills=(0.3, 0.5, 0.7, 0.95), strip_px=900, strip_cols=2)
 
 
@@ -281,7 +281,7 @@ def cone_frame(t):
 
 
 def cone():
-    animate(cone_frame, OUT / "ch15-cone.gif", OUT / "ch15-cone-strip.png", n=84, fps=12,
+    animate(cone_frame, OUT / "ch15-cone.mp4", OUT / "ch15-cone-strip.png", n=84, fps=12,
             width_px=700, stills=(0.3, 0.48, 0.66, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -364,7 +364,7 @@ def flight_frame(t):
 
 
 def flight():
-    animate(flight_frame, OUT / "ch15-flight.gif", OUT / "ch15-flight-strip.png", n=90, fps=10,
+    animate(flight_frame, OUT / "ch15-flight.mp4", OUT / "ch15-flight-strip.png", n=90, fps=10,
             width_px=700, stills=(0.22, 0.42, 0.6, 0.95), strip_px=900, strip_cols=2)
 
 

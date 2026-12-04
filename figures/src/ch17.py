@@ -266,8 +266,8 @@ def turn_frame(t):
 
 
 def turn():
-    animate(turn_frame, OUT / "ch17-turn.gif", OUT / "ch17-turn-strip.png", n=N_TURN, fps=12, width_px=720,
-            stills=(0.12, 0.42, 0.62, 1.0), strip_px=620, strip_cols=2, hold=1.6, colors=64)
+    animate(turn_frame, OUT / "ch17-turn.mp4", OUT / "ch17-turn-strip.png", n=N_TURN, fps=12, width_px=720,
+            stills=(0.12, 0.42, 0.62, 1.0), strip_px=620, strip_cols=2, hold=1.6)
 
 
 # ------------------------------------------------------------------ 5. the skater (animation)
@@ -307,8 +307,8 @@ def skater_frame(t):
 
 
 def skater():
-    animate(skater_frame, OUT / "ch17-skater.gif", OUT / "ch17-skater-strip.png", n=N_SKATE, fps=12, width_px=720,
-            stills=(0.0, 1.0), strip_px=900, strip_cols=1, hold=1.6, colors=64)
+    animate(skater_frame, OUT / "ch17-skater.mp4", OUT / "ch17-skater-strip.png", n=N_SKATE, fps=12, width_px=720,
+            stills=(0.0, 1.0), strip_px=900, strip_cols=1, hold=1.6)
 
 
 # ------------------------------------------------------------------ 6. the walks as data

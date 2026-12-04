@@ -156,7 +156,7 @@ local function handle_div(d)
 end
 
 local function animate_figure(f)
-  -- A figure whose image carries anim="file.gif" shows the animation on screen
+  -- A figure whose image carries anim="file.mp4" shows the looping video on screen
   -- and the still image in print and for readers who prefer reduced motion.
   return f:walk({
     Image = function(img)
@@ -164,7 +164,8 @@ local function animate_figure(f)
       if not anim then return nil end
       local alt = pandoc.utils.stringify(img.caption):gsub('"', "&quot;")
       return pandoc.RawInline("html",
-        '<img src="' .. anim .. '" class="anim" alt="' .. alt .. '" loading="lazy" />' ..
+        '<video src="' .. anim .. '" class="anim" autoplay loop muted playsinline preload="auto" ' ..
+        'aria-label="' .. alt .. '"></video>' ..
         '<img src="' .. img.src .. '" class="still" alt="' .. alt .. '" />')
     end,
   })

@@ -273,8 +273,8 @@ def estimate_frame(u):
 
 
 def estimate():
-    animate(estimate_frame, OUT / "ch14-estimate.gif", OUT / "ch14-estimate-strip.png", n=96, fps=15,
-            width_px=560, stills=(0.0, 0.05, 0.5, 0.97), strip_px=560, strip_cols=2, colors=64)
+    animate(estimate_frame, OUT / "ch14-estimate.mp4", OUT / "ch14-estimate-strip.png", n=96, fps=15,
+            width_px=560, stills=(0.0, 0.05, 0.5, 0.97), strip_px=560, strip_cols=2)
 
 
 # ------------------------------------------------------------ animation: the flight
@@ -329,8 +329,8 @@ def flight_frame(u):
 
 
 def flight_anim():
-    animate(flight_frame, OUT / "ch14-flight.gif", OUT / "ch14-flight-strip.png", n=120, fps=12,
-            width_px=700, stills=(0.012, 0.19, 0.43, 1.0), strip_px=900, strip_cols=2, colors=48)
+    animate(flight_frame, OUT / "ch14-flight.mp4", OUT / "ch14-flight-strip.png", n=120, fps=12,
+            width_px=700, stills=(0.012, 0.19, 0.43, 1.0), strip_px=900, strip_cols=2)
 
 
 if __name__ == "__main__":

@@ -423,48 +423,52 @@ def _render(obj, width_px):
     return Image.open(buf).convert("RGBA")
 
 
-def animate(make_frame, gif_path, strip_path, n=72, fps=12, width_px=640,
-            stills=(0.0, 0.34, 0.67, 1.0), hold=1.2, strip_px=560, strip_cols=None, colors=128):
-    """One piece of code, two assets: a looping GIF for the web and a filmstrip for print.
+VIDEO_SCALE = 2   # the web video is rendered at twice width_px, for high-density screens
+
+
+def animate(make_frame, video_path, strip_path, n=72, fps=12, width_px=640,
+            stills=(0.0, 0.34, 0.67, 1.0), hold=1.2, strip_px=560, strip_cols=None):
+    """One piece of code, two assets: a looping video for the web and a filmstrip for print.
 
     `make_frame(t)` builds and returns a Scene (or a matplotlib Figure) for
     t in [0, 1]. It must not save or close it. Give every frame the SAME canvas:
     pass fixed `xlim` and `ylim` to Scene, or the picture will jitter.
 
-    The GIF plays the n frames at `fps` and holds the last one for `hold`
-    seconds. The strip tiles the frames at the times in `stills` on a transparent
-    background, for the PDF and for readers who turn motion off. Wide frames read
-    better in a grid: set `strip_cols=2`.
+    The video (H.264 MP4, rendered at VIDEO_SCALE x width_px for sharp display on
+    high-density screens, shown at width_px) plays the n frames at `fps` and holds the
+    last one for `hold` seconds. The page loops it silently. The strip tiles the frames
+    at the times in `stills` on a transparent background, for the PDF and for readers who
+    turn motion off. Wide frames read better in a grid: set `strip_cols=2`.
     A frame that should carry a caption ("step 2: turn about z") draws it itself.
+    Needs ffmpeg on the PATH.
     """
+    import subprocess
+
     from PIL import Image
 
-    gif_path, strip_path = Path(gif_path), Path(strip_path)
-    gif_path.parent.mkdir(parents=True, exist_ok=True)
-    paper = Image.new("RGBA", (1, 1), PAPER)
+    video_path, strip_path = Path(video_path), Path(strip_path)
+    video_path.parent.mkdir(parents=True, exist_ok=True)
+    paper = Image.new("RGBA", (1, 1), PAPER).getpixel((0, 0))
 
-    frames = []
-    for i in range(n):
-        img = _render(make_frame(i / (n - 1)), width_px)
-        flat = Image.new("RGBA", img.size, paper.getpixel((0, 0)))
-        flat.alpha_composite(img)
-        frames.append(flat.convert("RGB"))
-    # One palette for the whole loop, taken from a montage of sampled frames, so colours do not flicker.
-    sample = frames[:: max(1, n // 8)]
-    # Accent colours cover few pixels, so a median cut would drop them. Give each a swatch.
-    accents = [INK, INDIGO, TERRACOTTA, TEAL, OCHRE, MUTED, PAPER]
-    swatch = sample[0].height // 2
-    montage = Image.new("RGB", (sample[0].width, sample[0].height * len(sample) + swatch * len(accents)))
-    for k, fr in enumerate(sample):
-        montage.paste(fr, (0, k * fr.height))
-    for k, col in enumerate(accents):
-        montage.paste(Image.new("RGB", (sample[0].width, swatch), col), (0, sample[0].height * len(sample) + k * swatch))
-    palette = montage.quantize(colors=colors, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-    quantized = [fr.quantize(palette=palette, dither=Image.Dither.FLOYDSTEINBERG) for fr in frames]
-    durations = [int(1000 / fps)] * n
-    durations[-1] = int(1000 * hold)
-    quantized[0].save(gif_path, save_all=True, append_images=quantized[1:], duration=durations,
-                      loop=0, optimize=True, disposal=1)
+    proc, size = None, None
+    for i in range(n + max(0, round(hold * fps) - 1)):
+        if i < n:
+            img = _render(make_frame(i / (n - 1)), int(width_px * VIDEO_SCALE))
+            flat = Image.new("RGBA", img.size, paper)
+            flat.alpha_composite(img)
+            if size is None:
+                size = (flat.width - flat.width % 2, flat.height - flat.height % 2)
+                proc = subprocess.Popen(
+                    ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24",
+                     "-s", f"{size[0]}x{size[1]}", "-r", str(fps), "-i", "-", "-an",
+                     "-c:v", "libx264", "-preset", "slow", "-tune", "animation", "-crf", "20",
+                     "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-map_metadata", "-1",
+                     "-bitexact", str(video_path)], stdin=subprocess.PIPE)
+            frame = flat.convert("RGB").crop((0, 0) + size).tobytes()
+        proc.stdin.write(frame)   # past n: repeat the last frame for the hold
+    proc.stdin.close()
+    if proc.wait():
+        raise RuntimeError(f"ffmpeg failed writing {video_path}")
 
     panels = [_render(make_frame(t), strip_px) for t in stills]
     gap = strip_px // 28
@@ -475,7 +479,7 @@ def animate(make_frame, gif_path, strip_path, n=72, fps=12, width_px=640,
     for k, p in enumerate(panels):
         strip.alpha_composite(p, ((k % cols) * (w + gap), (k // cols) * (h + gap)))
     strip.save(strip_path, optimize=True)
-    print(f"wrote {gif_path} ({gif_path.stat().st_size / 1e6:.1f} MB, {n} frames) and {strip_path}")
+    print(f"wrote {video_path} ({video_path.stat().st_size / 1e6:.1f} MB, {n} frames) and {strip_path}")
 
 
 def ease(t):

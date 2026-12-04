@@ -327,7 +327,7 @@ def sphere_frame(t):
 
 
 def sphere():
-    animate(sphere_frame, OUT / "ch06-sphere.gif", OUT / "ch06-sphere-strip.png", n=84, fps=12, width_px=640,
+    animate(sphere_frame, OUT / "ch06-sphere.mp4", OUT / "ch06-sphere-strip.png", n=84, fps=12, width_px=640,
             stills=(0.0, 0.3, 0.62, 1.0), strip_px=760, strip_cols=2)
 
 
@@ -446,7 +446,7 @@ def cascade_frame(t):
 
 
 def cascade():
-    animate(cascade_frame, OUT / "ch06-cascade.gif", OUT / "ch06-cascade-strip.png", n=90, fps=12, width_px=640,
+    animate(cascade_frame, OUT / "ch06-cascade.mp4", OUT / "ch06-cascade-strip.png", n=90, fps=12, width_px=640,
             stills=(0.0, 0.2, 0.5, 1.0), strip_px=760, strip_cols=2)
 
 

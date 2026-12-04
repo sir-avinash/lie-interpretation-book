@@ -18,6 +18,8 @@ const { chromium } = require("playwright");
     path: dst,
     preferCSSPageSize: true,
     printBackground: false,
+    outline: true,
+    tagged: true,
     displayHeaderFooter: true,
     headerTemplate: "<span></span>",
     footerTemplate:

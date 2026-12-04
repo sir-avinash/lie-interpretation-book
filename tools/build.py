@@ -81,6 +81,43 @@ def author_line(authors):
     return authors[0] if len(authors) == 1 else ", ".join(authors[:-1]) + " and " + authors[-1]
 
 
+
+def print_toc(cfg, chapters):
+    """Contents for the single-page edition: parts and chapters, linked, with an empty
+    slot for the page number that fill_page_numbers() writes after the first PDF pass."""
+    parts = []
+    for part in cfg["part"]:
+        rows = []
+        for entry in part["chapter"]:
+            ch = next((c for c in chapters if c["num"] == entry["num"]), None)
+            if ch:
+                rows.append(f'<li><a href="#{ch["id"]}"><span class="n">{ch["num"]}</span>'
+                            f'<span class="t">{ch["title_html"]}</span><span class="pg" data-for="{ch["id"]}"></span></a></li>')
+        if rows:
+            parts.append(f'<h3>{esc(part["title"])}</h3><ol>{"".join(rows)}</ol>')
+    return f'<nav class="print-toc"><h2>Contents</h2>{"".join(parts)}</nav>'
+
+
+def fill_page_numbers(html_path, pdf_path):
+    """Write the page of each chapter into the contents of book.html, read from the
+    named destinations Chromium puts in the PDF for linked anchors. Returns False
+    (and leaves the contents without numbers) if pypdf is missing or finds nothing."""
+    try:
+        from pypdf import PdfReader
+    except ImportError:
+        print("note: pip install pypdf to print page numbers in the PDF contents", file=sys.stderr)
+        return False
+    reader = PdfReader(str(pdf_path))
+    pages = {name.lstrip("/"): reader.get_destination_page_number(dest) + 1
+             for name, dest in reader.named_destinations.items()}
+    text = html_path.read_text(encoding="utf-8")
+    filled = re.sub(r'<span class="pg" data-for="([^"]+)"></span>',
+                    lambda m: f'<span class="pg" data-for="{m[1]}">{pages.get(m[1], "")}</span>', text)
+    if filled == text or not pages:
+        return False
+    html_path.write_text(filled, encoding="utf-8")
+    return True
+
 def citation(cfg):
     """Plain-text and BibTeX citations built from book.toml (authors, year, url)."""
     authors, year = cfg["authors"], cfg.get("year", "")
@@ -276,7 +313,7 @@ def main() -> None:
         shutil.copy(font, OUT / "assets" / "katex" / "fonts")
     if (ROOT / "figures").exists():
         (OUT / "figures").mkdir()
-        for pattern in ("*.svg", "*.png", "*.gif"):
+        for pattern in ("*.svg", "*.png", "*.mp4"):
             for fig in (ROOT / "figures").glob(pattern):
                 shutil.copy(fig, OUT / "figures")
 
@@ -330,7 +367,8 @@ def main() -> None:
     (OUT / "book.html").write_text(PAGE.format(
         title=book_title, book_title=book_title, body_class="single-page",
         nav=nav_html(cfg, chapters, None),
-        main=f'<header class="chapter-head book-title"><h1>{book_title}</h1><p class="subtitle">{esc(cfg.get("subtitle", ""))}</p>{authors_html}</header>{whole}'), encoding="utf-8")
+        main=f'<header class="chapter-head book-title"><h1>{book_title}</h1><p class="subtitle">{esc(cfg.get("subtitle", ""))}</p>{authors_html}</header>'
+             f'{print_toc(cfg, chapters)}{whole}'), encoding="utf-8")
 
     # Every referenced figure must exist.
     missing = set()
@@ -349,6 +387,12 @@ def main() -> None:
                               capture_output=True, text=True)
         if proc.returncode != 0:
             fail("PDF: " + proc.stderr.strip() + " (install Playwright, or pass --no-pdf)")
+        if fill_page_numbers(OUT / "book.html", OUT / "book.pdf"):
+            # Second pass: the contents now carries page numbers; the layout is unchanged.
+            proc = subprocess.run(["node", str(TOOLS / "make_pdf.cjs"), str(OUT / "book.html"), str(OUT / "book.pdf")],
+                                  capture_output=True, text=True)
+            if proc.returncode != 0:
+                fail("PDF: " + proc.stderr.strip())
 
     shutil.rmtree(tmp)
     print(f"built {len(chapters)} chapters, {len(labels)} labels -> {OUT}/")

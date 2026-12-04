@@ -133,10 +133,10 @@ code.math-error { color: #b3261e; }
 
 /* ---------- figures, tables, code ---------- */
 figure { margin: 2rem 0; scroll-margin-top: 2rem; }
-figure img { display: block; width: 100%; height: auto; }
+figure img, figure video { display: block; width: 100%; height: auto; }
 figure img.still { display: none; }
 @media (prefers-reduced-motion: reduce) {
-  figure img.anim { display: none; }
+  figure .anim { display: none; }
   figure img.still { display: block; }
 }
 figcaption, caption {
@@ -212,7 +212,7 @@ ol.toc li.planned em { font-family: var(--sans); font-size: 0.68rem; margin-left
   main { margin: 0; padding: 0; max-width: none; }
   main > *, article > * { max-width: none; }
   .book-title { margin: 30vh 0 0; break-after: page; }
-  figure img.anim { display: none !important; }
+  figure .anim { display: none !important; }
   figure img.still { display: block !important; }
   figure img { max-height: 80mm; width: auto; max-width: 100%; margin: 0 auto; }
   .env, figure, .math-display, table { break-inside: avoid; }
@@ -220,4 +220,19 @@ ol.toc li.planned em { font-family: var(--sans); font-size: 0.68rem; margin-left
   .single-page article.chapter { break-before: page; margin-top: 0; }
   .sidenote { float: none; display: block; width: auto; margin: 0.4rem 0 0.6rem 1rem; padding-left: 0.6rem; border-left: 1.5px solid #bbb; }
   a { color: inherit; }
+}
+
+/* ---------- contents of the single-page edition ---------- */
+.print-toc { font-family: var(--sans); margin: 2rem 0 3rem; }
+.print-toc h2 { font-size: 1.4rem; }
+.print-toc h3 { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin: 1.2rem 0 0.3rem; }
+.print-toc ol { list-style: none; padding: 0; margin: 0; }
+.print-toc a { display: flex; align-items: baseline; gap: 0.6rem; color: var(--ink); text-decoration: none; padding: 0.18rem 0; }
+.print-toc .n { min-width: 1.6rem; color: var(--muted); }
+.print-toc .t { flex: 0 1 auto; }
+.print-toc .pg { display: none; }
+@media print {
+  .print-toc { break-after: page; margin-top: 0; }
+  .print-toc a::after { content: ""; order: 2; flex: 1; border-bottom: 1px dotted #999; transform: translateY(-0.25em); }
+  .print-toc .pg { display: inline; order: 3; min-width: 2rem; text-align: right; }
 }

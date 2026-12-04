@@ -93,7 +93,7 @@ def opening_frame(t):
 
 
 def opening():
-    animate(opening_frame, OUT / "ch12-opening.gif", OUT / "ch12-opening-strip.png", n=96, fps=12, width_px=720,
+    animate(opening_frame, OUT / "ch12-opening.mp4", OUT / "ch12-opening-strip.png", n=96, fps=12, width_px=720,
             stills=(0.0, 0.2, 0.45, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -170,7 +170,7 @@ def banana_frame(t):
 
 
 def banana():
-    animate(banana_frame, OUT / "ch12-banana.gif", OUT / "ch12-banana-strip.png", n=72, fps=12, width_px=760,
+    animate(banana_frame, OUT / "ch12-banana.mp4", OUT / "ch12-banana-strip.png", n=72, fps=12, width_px=760,
             stills=(0.0, 0.4, 0.65, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 

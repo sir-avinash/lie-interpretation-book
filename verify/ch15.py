@@ -47,7 +47,7 @@ def chapter(name):
     return mod
 
 
-V7, V8, V10, V14 = (chapter(n) for n in ("ch07", "ch08", "ch09", "ch12"))
+V7, V8, V9, V12 = (chapter(n) for n in ("ch07", "ch08", "ch09", "ch12"))
 
 # =====================================================================
 # The robot and the mission
@@ -101,11 +101,11 @@ class Plan:
         self.start, self.travel, self.params = start, travel, params
         if times is None:
             times = (TIME_FRACTIONS * travel if len(self.waypoints) == len(TIME_FRACTIONS)
-                     else V10.chord_times(self.waypoints, travel))
+                     else V9.chord_times(self.waypoints, travel))
         times = np.asarray(times, float)
         self.times = times
         # minimum sixth derivative: pieces of degree eleven, at rest up to the fifth derivative
-        self.spline = V10.min_derivative_spline(self.waypoints, times, r=6, method="spline")
+        self.spline = V9.min_derivative_spline(self.waypoints, times, r=6, method="spline")
         self._cache = {}
 
     def jet(self, t, order=6):
@@ -121,7 +121,7 @@ class Plan:
         on_grid = abs(t - key * (H / 2)) < 1e-9          # sample and stage times are cached
         if on_grid and key in self._cache:
             return self._cache[key]
-        o = V10.load_flat(self.jet(t), PSI0, self.params)
+        o = V9.load_flat(self.jet(t), PSI0, self.params)
         out = dict(x_L=o["x_L"], v_L=o["v_L"], a_L=o["a_L"], q=o["q"], omega=o["omega"],
                    omega_dot=o["omega_dot"], R=o["R"], Omega=o["Omega"], Omega_dot=o["Omega_dot"],
                    f=o["f"], tau=o["tau"], T=o["T"], x_Q=o["x_Q"], F=o["F"])
@@ -290,7 +290,7 @@ def linear_state(state, ref):
 def perturb(state, s, eps=1.0):
     """The state reached from `state` by the finite variation eps s, on the manifold.
     The cable part is the map (+) of eq12-oplus, taken from verify/ch12.py."""
-    q, omega = V14.s2_oplus(state.q, state.omega, eps * s[6:12])
+    q, omega = V12.s2_oplus(state.q, state.omega, eps * s[6:12])
     return RB.State(x_L=state.x_L + eps * s[0:3], v_L=state.v_L + eps * s[3:6], q=q, omega=omega,
                     R=state.R @ expm_so3(eps * s[12:15]), Omega=state.Omega + eps * s[15:18])
 
@@ -298,14 +298,14 @@ def perturb(state, s, eps=1.0):
 def variation_between(state, base):
     """The linear state s with base (+) s = state, exactly (inverse of `perturb`)."""
     return np.concatenate([state.x_L - base.x_L, state.v_L - base.v_L,
-                           V14.s2_ominus(state.q, state.omega, base.q, base.omega),
-                           V14.log_so3(base.R.T @ state.R), state.Omega - base.Omega])
+                           V12.s2_ominus(state.q, state.omega, base.q, base.omega),
+                           V12.log_so3(base.R.T @ state.R), state.Omega - base.Omega])
 
 
 def tangent_start(state, rng, scale=1.0):
     """A random linear state in the constraint subspace at `state`."""
     s = scale * rng.normal(size=18)
-    s[6:12] = V14.s2_Pi(state.q, state.omega) @ s[6:12]
+    s[6:12] = V12.s2_Pi(state.q, state.omega) @ s[6:12]
     return s
 
 
@@ -534,16 +534,16 @@ class CableFilter:
     def __init__(self, qhat, omegahat, noise=None, p=P0):
         self.n, self.p = noise or FilterNoise(), p
         self.qhat, self.omegahat = unit(qhat), tangent(unit(qhat), omegahat)
-        Pi = V14.s2_Pi(self.qhat, self.omegahat)
+        Pi = V12.s2_Pi(self.qhat, self.omegahat)
         S0 = np.diag([self.n.sig0_q**2] * 3 + [self.n.sig0_omega**2] * 3)
         self.Sigma = Pi @ S0 @ Pi.T
         self.Sigma_n = np.diag([self.n.q_xi] * 3 + [self.n.q_omega] * 3)
         self.Sigma_y = np.eye(3) * self.n.sig_y**2
 
     def propagate(self, F, h=H):
-        A_k = V14.expm_series(cable_A(self.qhat, self.omegahat, F, self.p) * h)
+        A_k = V12.expm_series(cable_A(self.qhat, self.omegahat, F, self.p) * h)
         self.qhat, self.omegahat = cable_step(self.qhat, self.omegahat, F, h, self.p)
-        Pi = V14.s2_Pi(self.qhat, self.omegahat)
+        Pi = V12.s2_Pi(self.qhat, self.omegahat)
         self.Sigma = Pi @ (A_k @ self.Sigma @ A_k.T + self.Sigma_n) @ Pi.T
 
     def correct(self, y):
@@ -556,16 +556,16 @@ class CableFilter:
         IK = np.eye(6) - Ktilde @ C_y
         S = IK @ S @ IK.T + Ktilde @ self.Sigma_y @ Ktilde.T
         turn = expm_so3(s[:3])
-        self.qhat, self.omegahat = V14.s2_oplus(self.qhat, self.omegahat, s)
+        self.qhat, self.omegahat = V12.s2_oplus(self.qhat, self.omegahat, s)
         Tm = np.zeros((6, 6))
         Tm[:3, :3] = turn
         Tm[3:, 3:] = turn
-        Pi = V14.s2_Pi(self.qhat, self.omegahat)
+        Pi = V12.s2_Pi(self.qhat, self.omegahat)
         self.Sigma = Pi @ Tm @ S @ Tm.T @ Pi.T
         return s
 
     def nees(self, q, omega):
-        err = V14.s2_ominus(self.qhat, self.omegahat, q, omega)
+        err = V12.s2_ominus(self.qhat, self.omegahat, q, omega)
         return float(err @ np.linalg.pinv(self.Sigma, rcond=1e-10) @ err) / 4
 
 
@@ -683,7 +683,7 @@ def run(plan, opt=None, gains=None, lqr=None):
                    e_omegahat=np.linalg.norm(filt.omegahat - state.omega),
                    Sigma_q=np.sqrt(max(np.trace(filt.Sigma[:3, :3]), 0.0)), v_L=state.v_L, Omega=state.Omega,
                    y_err=y_err, filter_res=max(abs(np.linalg.norm(filt.qhat) - 1.0), abs(filt.qhat @ filt.omegahat),
-                                  np.abs(V14.s2_C(filt.qhat, filt.omegahat) @ filt.Sigma).max()))
+                                  np.abs(V12.s2_C(filt.qhat, filt.omegahat) @ filt.Sigma).max()))
         for key, val in row.items():
             log[key].append(val)
         if i == n or not np.all(np.isfinite(state.x_L)) or np.linalg.norm(state.x_L - ref["x_L"]) > 20.0:
@@ -976,7 +976,7 @@ def gramian_rank(plan, t0, t1, n=60):
         A, B, _ = linearize(plan.state(round(t / H) * H), (o["f"], o["tau"]))
         G = Phi @ B
         W += hh * G @ G.T
-        Phi = Phi @ V14.expm(A * hh)
+        Phi = Phi @ V12.expm(A * hh)
     Z = null_basis(linearize(plan.state(t1), (0.0, np.zeros(3)))[2])
     return np.linalg.svd(Z.T @ W @ Z, compute_uv=False), np.linalg.svd(W, compute_uv=False)
 
@@ -1237,17 +1237,17 @@ def main():
     ck.close("the filtered thrust vector satisfies eq8-rd2 and the tension floor", w_floor, 0, 1e-8)
 
     # ------------------------------------------------ 7. the estimator
-    truth = V14.s2_truth(T=2.0)
-    ref14 = V14.s2_filters(truth, seed=5, which=("var",))["var"]
+    truth = V12.s2_truth(T=2.0)
+    ref14 = V12.s2_filters(truth, seed=5, which=("var",))["var"]
     r14 = np.random.default_rng(5)
     Pq = I3 - np.outer(truth[1][0], truth[1][0])
     s0 = np.concatenate([Pq @ r14.normal(size=3), Pq @ r14.normal(size=3)]) * 1.0
-    q0, om0 = V14.s2_oplus(truth[1][0], truth[2][0], s0)
+    q0, om0 = V12.s2_oplus(truth[1][0], truth[2][0], s0)
     ys = truth[1] + r14.normal(size=truth[1].shape) * np.sqrt(1e-3)
     one_m = replace(P0, l=1.0)
     cf = CableFilter(q0, om0, FilterNoise(q_xi=1e-5, q_omega=1e-5, sig0_q=1.0, sig0_omega=1.0), one_m)
     cf.qhat, cf.omegahat = q0, om0
-    Pi = V14.s2_Pi(q0, om0)
+    Pi = V12.s2_Pi(q0, om0)
     cf.Sigma = Pi @ Pi.T
     w = 0.0
     for i in range(len(truth[0]) - 1):

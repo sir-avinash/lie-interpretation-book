@@ -424,7 +424,7 @@ def pendulum_frame(t):
 
 def pendulum_anim():
     n = int(round(PEND_T * PEND_SLOW * PEND_FPS)) + 1
-    animate(pendulum_frame, OUT / "ch04-pendulum.gif", OUT / "ch04-pendulum-strip.png", n=n, fps=PEND_FPS,
+    animate(pendulum_frame, OUT / "ch04-pendulum.mp4", OUT / "ch04-pendulum-strip.png", n=n, fps=PEND_FPS,
             width_px=760, stills=(0.0, 0.25, 0.357, 0.835), strip_px=900, strip_cols=2)
 
 
@@ -534,7 +534,7 @@ def book_frame(t):
 def book_anim():
     total = sum(T for _, T in BOOK_PHASES)
     n = int(round(total * BOOK_SLOW * BOOK_FPS)) + 1
-    animate(book_frame, OUT / "ch04-book.gif", OUT / "ch04-book-strip.png", n=n, fps=BOOK_FPS, width_px=760,
+    animate(book_frame, OUT / "ch04-book.mp4", OUT / "ch04-book-strip.png", n=n, fps=BOOK_FPS, width_px=760,
             stills=(0.245, 0.44, 0.67, 0.98), strip_px=900, strip_cols=2, hold=1.5)
 
 
@@ -623,7 +623,7 @@ def variation_frame(t):
 
 
 def variation_anim():
-    animate(variation_frame, OUT / "ch04-variation.gif", OUT / "ch04-variation-strip.png", n=84, fps=14, width_px=720,
+    animate(variation_frame, OUT / "ch04-variation.mp4", OUT / "ch04-variation-strip.png", n=84, fps=14, width_px=720,
             stills=(0.0, 0.28, 0.72, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -716,7 +716,7 @@ def cut_frame(t):
 def cut_anim():
     tt = cached("cut", cut_run)[0]
     n = int(round(tt[-1] * CUT_SLOW * CUT_FPS)) + 1
-    animate(cut_frame, OUT / "ch04-cut.gif", OUT / "ch04-cut-strip.png", n=n, fps=CUT_FPS, width_px=720,
+    animate(cut_frame, OUT / "ch04-cut.mp4", OUT / "ch04-cut-strip.png", n=n, fps=CUT_FPS, width_px=720,
             stills=(0.1, 0.55, 0.8, 1.0), strip_px=900, strip_cols=2, hold=1.6)
 
 

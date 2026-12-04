@@ -195,7 +195,7 @@ Each reading carries noise of 0.01 rad/s and 0.1 m/s², the values of [](#sec12-
 
 Notice what [](#eq12-imu) does not contain: the mass, the inertia, the thrust, the gust. It is kinematics. The filter has no model of the vehicle, so nothing about the package can mislead it, and it runs while a hand carries the vehicle exactly as it runs in flight. That is why the first six seconds of the mission exist. They are the filter, evaluated alone against the truth ([](#fig14-estimate)).
 
-![The first six seconds. The vehicle (dashed gray) is carried from the pad and thrown. The estimate (indigo) starts level at the origin, 140° and 2 m wrong, and is drawn from the filter’s own state at every frame. The dot is one of the four landmarks.](figures/ch14-estimate-strip.png){#fig14-estimate anim="figures/ch14-estimate.gif"}
+![The first six seconds. The vehicle (dashed gray) is carried from the pad and thrown. The estimate (indigo) starts level at the origin, 140° and 2 m wrong, and is drawn from the filter’s own state at every frame. The dot is one of the four landmarks.](figures/ch14-estimate-strip.png){#fig14-estimate anim="figures/ch14-estimate.mp4"}
 
 The attitude error falls from 140° to 6.5° in half a second, is below 2° for good after 1.0 s, and is 0.06° at release. The position error is below 5 cm for good after 2.3 s. So far this is [](#tbl12-mc), with better sensors.
 
@@ -217,7 +217,7 @@ A point of the manifold is not yet the right point ([](#warn13-energy)). So swit
 
 Here is the mission with every block connected ([](#fig14-flight)).
 
-![The flight, from the release to the target. The reference is dashed gray with a hollow marker and the flown path is solid. The vehicle is drawn from the simulated state, with its thrust as an arrow. The dotted circle has radius $\sqrt{\beta}\,r_o$. The readouts are the barrier function $H$ and the distance from the reference.](figures/ch14-flight-strip.png){#fig14-flight anim="figures/ch14-flight.gif"}
+![The flight, from the release to the target. The reference is dashed gray with a hollow marker and the flown path is solid. The vehicle is drawn from the simulated state, with its thrust as an arrow. The dotted circle has radius $\sqrt{\beta}\,r_o$. The readouts are the barrier function $H$ and the distance from the reference.](figures/ch14-flight-strip.png){#fig14-flight anim="figures/ch14-flight.mp4"}
 
 The vehicle is upright 0.50 s after the release and within 5 cm of the waiting reference after 1.85 s. On the course, away from the ball, it tracks to 2.0 cm RMS and 3.5 cm at worst. It passes the ball at 0.82 m from the center with $H \ge 0.25$. It hovers 0.9 cm from the target. The thrust peaks at 83 N of 100, and the torque reaches its limit of 8 N·m during the recovery and during the detour, for a few hundredths of a second each time.
 

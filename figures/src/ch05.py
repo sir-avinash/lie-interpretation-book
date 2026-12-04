@@ -401,7 +401,7 @@ def quadload_frame(t):
 
 def quadload():
     n = int(round(6.0 * QL_FPS)) + 1
-    animate(quadload_frame, OUT / "ch05-quadload.gif", OUT / "ch05-quadload-strip.png", n=n, fps=QL_FPS,
+    animate(quadload_frame, OUT / "ch05-quadload.mp4", OUT / "ch05-quadload-strip.png", n=n, fps=QL_FPS,
             width_px=720, stills=(0.08, 0.4, 0.7, 1.0), strip_px=900, strip_cols=2, hold=1.8)
 
 
@@ -480,7 +480,7 @@ def chain_frame(t):
 
 def chain():
     n = int(round(CHAIN_END * CHAIN_SLOW * CHAIN_FPS)) + 1
-    animate(chain_frame, OUT / "ch05-chain.gif", OUT / "ch05-chain-strip.png", n=n, fps=CHAIN_FPS, width_px=700,
+    animate(chain_frame, OUT / "ch05-chain.mp4", OUT / "ch05-chain-strip.png", n=n, fps=CHAIN_FPS, width_px=700,
             stills=(0.0, 0.35, 0.68, 1.0), strip_px=900, strip_cols=2, hold=1.8)
 
 
@@ -804,7 +804,7 @@ def rewrite():
     n = sum(p[2] for p in plan) + 1
     settle = [i for i, p in enumerate(plan) if p[0] == "settle"]
     stills = [rewrite_time(plan, 0, 0.5)] + [rewrite_time(plan, i, 0.2) for i in settle]
-    animate(rewrite_frame, OUT / "ch05-rewrite.gif", OUT / "ch05-rewrite-strip.png", n=n, fps=11, width_px=740,
+    animate(rewrite_frame, OUT / "ch05-rewrite.mp4", OUT / "ch05-rewrite-strip.png", n=n, fps=11, width_px=740,
             stills=stills, strip_px=1000, strip_cols=2, hold=3.0)
 
 
@@ -945,7 +945,7 @@ def flight_frame(t):
 
 def sign_flight():
     n = int(round((3.3 - 0.4) * SIGN_SLOW * SIGN_FPS / 0.93)) + 1
-    animate(flight_frame, OUT / "ch05-sign-flight.gif", OUT / "ch05-sign-flight-strip.png", n=n, fps=SIGN_FPS,
+    animate(flight_frame, OUT / "ch05-sign-flight.mp4", OUT / "ch05-sign-flight-strip.png", n=n, fps=SIGN_FPS,
             width_px=720, stills=(0.1, 0.5, 0.72, 0.93), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -1044,7 +1044,7 @@ def opening_frame(t):
 
 
 def opening():
-    animate(opening_frame, OUT / "ch05-opening.gif", OUT / "ch05-opening-strip.png", n=121, fps=12, width_px=740,
+    animate(opening_frame, OUT / "ch05-opening.mp4", OUT / "ch05-opening-strip.png", n=121, fps=12, width_px=740,
             stills=(0.12, 0.31, 0.75, 1.0), strip_px=900, strip_cols=2, hold=2.5)
 
 
@@ -1097,7 +1097,7 @@ def rod_frame(t):
 
 
 def rod():
-    animate(rod_frame, OUT / "ch05-rod.gif", OUT / "ch05-rod-strip.png", n=78, fps=12, width_px=700,
+    animate(rod_frame, OUT / "ch05-rod.mp4", OUT / "ch05-rod-strip.png", n=78, fps=12, width_px=700,
             stills=(0.0, 0.42, 0.6, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 

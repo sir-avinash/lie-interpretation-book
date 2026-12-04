@@ -332,7 +332,7 @@ The tracker alone follows the reference out to 48°, with $H$ as low as $-0.197$
 With a cone whose axis sways by 12°, the same program holds $H \ge -4\times10^{-6}$ at a sampling period of 2 ms. The small negative number is the sampling, which [](#sec8-limits) takes up.
 :::
 
-![The pendulum direction $q$ on the sphere, seen from below. The solid circle is the edge of the cone, $H = 0$. The dashed circle is the reference. While the reference is outside the cone the state slides along the edge, and it rejoins the reference when the reference returns.](figures/ch08-cone-strip.png){#fig8-cone anim="figures/ch08-cone.gif"}
+![The pendulum direction $q$ on the sphere, seen from below. The solid circle is the edge of the cone, $H = 0$. The dashed circle is the reference. While the reference is outside the cone the state slides along the edge, and it rejoins the reference when the reference returns.](figures/ch08-cone-strip.png){#fig8-cone anim="figures/ch08-cone.mp4"}
 
 **The same on $\SO(3)$.** A tilt limit on a rigid body is a cone for its thrust axis: $H(R) = e_3\cdot R\,e_3 - \cos\theta_{\max}$. With $\dot R = R\,\Omega^\wedge$,
 
@@ -373,7 +373,7 @@ With the plain barrier [](#eq8-plain) the program becomes infeasible 1.88 m from
 This $\sigma$ meets Wu's first two conditions and meets the third only for $-0.21 < p < 0$. The simulation is a demonstration and not an instance of his lemma.
 :::
 
-![A quadrotor and an obstacle, seen from the side. With the plain barrier only the thrust can respond, and below the center it pushes the wrong way. With the augmented barrier the torque tilts the thrust axis away early and the vehicle goes around. The dashed circle has radius $\sqrt{\beta}\,r_o$.](figures/ch08-obstacle-strip.png){#fig8-obstacle anim="figures/ch08-obstacle.gif"}
+![A quadrotor and an obstacle, seen from the side. With the plain barrier only the thrust can respond, and below the center it pushes the wrong way. With the augmented barrier the torque tilts the thrust axis away early and the vehicle goes around. The dashed circle has radius $\sqrt{\beta}\,r_o$.](figures/ch08-obstacle-strip.png){#fig8-obstacle anim="figures/ch08-obstacle.mp4"}
 
 When several quadrotors carry one payload on cables they must also keep clear of each other. Kotaru (2022, sec. 6.5) puts a filter of the kind [](#eq8-safety-filter) after the payload controller, on the commanded accelerations, with one barrier $H_{ij} = \|x_i - x_j\|^2 - r_{\min}^2$ for each pair and the constraint [](#eq8-rd2). He notes that the added safety comes at the expense of stability and must be tuned with care. In our simulation, two vehicles that swap places pass 0.10 m apart without the filter and never closer than 1.15 m with $r_{\min} = 0.8$ m. The filter treats each vehicle as a point that can accelerate in any direction. Whether the attitude loop delivers that acceleration is the question of this section again.
 

@@ -95,7 +95,7 @@ def frames_frame(t):
 
 
 def frames():
-    animate(frames_frame, OUT / "ch03-frames.gif", OUT / "ch03-frames-strip.png", n=112, fps=14,
+    animate(frames_frame, OUT / "ch03-frames.mp4", OUT / "ch03-frames-strip.png", n=112, fps=14,
             width_px=720, stills=(0.215, 0.411, 0.75, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -191,7 +191,7 @@ def variation_frame(t):
 
 
 def variation():
-    animate(variation_frame, OUT / "ch03-variation.gif", OUT / "ch03-variation-strip.png", n=108, fps=14,
+    animate(variation_frame, OUT / "ch03-variation.mp4", OUT / "ch03-variation-strip.png", n=108, fps=14,
             width_px=720, stills=(0.05, 0.38, 0.66, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -335,7 +335,7 @@ def linger_frame(t):
 
 
 def linger():
-    animate(linger_frame, OUT / "ch03-linger.gif", OUT / "ch03-linger-strip.png", n=121, fps=13,
+    animate(linger_frame, OUT / "ch03-linger.mp4", OUT / "ch03-linger-strip.png", n=121, fps=13,
             width_px=760, stills=(0.12, 0.36, 0.7, 1.0), strip_px=900, strip_cols=2, hold=1.6)
 
 
@@ -472,7 +472,7 @@ def globe_frame(t):
 
 
 def globe():
-    animate(globe_frame, OUT / "ch03-globe.gif", OUT / "ch03-globe-strip.png", n=120, fps=14,
+    animate(globe_frame, OUT / "ch03-globe.mp4", OUT / "ch03-globe-strip.png", n=120, fps=14,
             width_px=720, stills=(0.26, 0.55, 0.78, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -550,7 +550,7 @@ def transport_frame(t):
 
 
 def transport():
-    animate(transport_frame, OUT / "ch03-transport.gif", OUT / "ch03-transport-strip.png", n=108, fps=14,
+    animate(transport_frame, OUT / "ch03-transport.mp4", OUT / "ch03-transport-strip.png", n=108, fps=14,
             width_px=720, stills=(0.04, 0.3, 0.54, 1.0), strip_px=900, strip_cols=2)
 
 

@@ -40,7 +40,7 @@ def _load(chapter):
     return module
 
 
-V8, V10, V13, V14 = _load("08"), _load("10"), _load("13"), _load("14")
+V8, V9, V11, V12 = _load("08"), _load("09"), _load("11"), _load("12")
 E1, E2, E3 = np.eye(3)
 I3 = np.eye(3)
 
@@ -221,15 +221,15 @@ class Plan:
 
     def __init__(self, ms):
         self.ms, self.p = ms, believed(ms)
-        self.times = V10.chord_times(ms.waypoints, ms.t_course)
-        self.spline = V10.min_derivative_spline(ms.waypoints, self.times, r=4)
+        self.times = V9.chord_times(ms.waypoints, ms.t_course)
+        self.spline = V9.min_derivative_spline(ms.waypoints, self.times, r=4)
 
     def flat_output(self, t):
         """[x, x', x'', x''', x''''] and (psi, psi', psi'')."""
         ms = self.ms
         raw = (t - ms.t_start) / ms.t_course
         s = np.clip(raw, 0.0, 1.0)
-        d = V10.derivs(self.spline.jet(s * ms.t_course, 4))
+        d = V9.derivs(self.spline.jet(s * ms.t_course, 4))
         if raw < -1e-12 or raw > 1 + 1e-12:               # holding: only the snap jumps at the two ends
             d[1:] = 0.0
         T = ms.t_course
@@ -245,7 +245,7 @@ class Plan:
         hd = np.array([c, s, 0.0])
         hp = np.array([-s, c, 0.0])
         ref = (d[0], d[1], d[2], d[3], d[4], hd, psi1 * hp, psi2 * hp - psi1**2 * hd)
-        return ref, V10.quadrotor_flat_closed(d, psi, psi1, psi2, self.p)
+        return ref, V9.quadrotor_flat_closed(d, psi, psi1, psi2, self.p)
 
 
 def closed_loop_feedforward(x, v, R, Om, ref, k, p):
@@ -357,7 +357,7 @@ class InvariantEKF:
     def __init__(self, Rhat, vhat, xhat, sig_v, sig_x, sig_R, landmarks, sig_g, sig_a, sig_y, h):
         self.R, self.v, self.x = Rhat.copy(), vhat.copy(), xhat.copy()
         S0 = np.diag(np.r_[np.full(3, sig_v**2), np.full(3, sig_x**2), np.full(3, sig_R**2)])
-        T0 = V14.sek_Ad(V14.sek_mat(self.R, [self.v, self.x]))     # eq12-left-right at the estimate
+        T0 = V12.sek_Ad(V12.sek_mat(self.R, [self.v, self.x]))     # eq12-left-right at the estimate
         T0[0:3, 0:3] = I3
         T0[3:6, 3:6] = I3
         self.Sigma = T0 @ S0 @ T0.T
@@ -366,15 +366,15 @@ class InvariantEKF:
         self.Sigma_n[0:3, 0:3] = I3 * (sig_a * h) ** 2
         self.Sigma_n[6:9, 6:9] = I3 * (sig_g * h) ** 2
         self.Sigma_y = np.eye(3 * len(self.landmarks)) * sig_y**2
-        self.Phi = V14.Phi_right(h)
+        self.Phi = V12.Phi_right(h)
         self.C_y = np.concatenate([np.hstack([np.zeros((3, 3)), I3, -hat(p)]) for p in self.landmarks])
         self.nis = np.inf
 
     def propagate(self, Om, a_s):
         """eq12-propagate with one IMU reading."""
-        Ad = V14.sek_Ad(V14.sek_mat(self.R, [self.v, self.x]))
+        Ad = V12.sek_Ad(V12.sek_mat(self.R, [self.v, self.x]))
         self.Sigma = self.Phi @ (self.Sigma + Ad @ self.Sigma_n @ Ad.T) @ self.Phi.T
-        self.R, self.v, self.x = V14.imu_step(self.R, self.v, self.x, Om, a_s, self.h)
+        self.R, self.v, self.x = V12.imu_step(self.R, self.v, self.x, Om, a_s, self.h)
 
     def update(self, y):
         """eq12-innovation, eq12-gain, eq12-update with one reading of every landmark, y of shape (L, 3)."""
@@ -383,7 +383,7 @@ class InvariantEKF:
         Ktilde = np.linalg.solve(S_y, self.C_y @ self.Sigma).T
         self.nis = float(ytilde @ np.linalg.solve(S_y, ytilde)) / len(ytilde)
         d = -Ktilde @ ytilde
-        E, Jl = V14.exp_so3_b(d[6:9]), V14.jl_b(d[6:9])
+        E, Jl = V12.exp_so3_b(d[6:9]), V12.jl_b(d[6:9])
         self.v = E @ self.v + Jl @ d[0:3]
         self.x = E @ self.x + Jl @ d[3:6]
         self.R = E @ self.R
@@ -393,8 +393,8 @@ class InvariantEKF:
     def error(self, R, v, x):
         """chi_r of eq12-errors against the truth, and its NEES."""
         ER = self.R @ R.T
-        w = V14.log_so3(ER)
-        Ji = np.linalg.inv(V14.jl_b(w))
+        w = V12.log_so3(ER)
+        Ji = np.linalg.inv(V12.jl_b(w))
         chi = np.r_[Ji @ (self.v - ER @ v), Ji @ (self.x - ER @ x), w]
         return chi, float(chi @ np.linalg.solve(self.Sigma, chi)) / 9
 
@@ -585,19 +585,19 @@ class AttitudeMPC:
     def __init__(self, J, h, N, Q, Ru, tau_max, bounded=True):
         from scipy.linalg import solve_discrete_are
         B = np.vstack([np.zeros((3, 3)), np.linalg.inv(J)])
-        A, Bk = V13.zoh(V13.err_A(np.zeros(3), J), B, h)
+        A, Bk = V11.zoh(V11.err_A(np.zeros(3), J), B, h)
         self.Pf = solve_discrete_are(A, Bk, h * Q, h * Ru)
         self.K = np.linalg.solve(h * Ru + Bk.T @ self.Pf @ Bk, Bk.T @ self.Pf @ A)
-        self.P_UU, self.P_Us = V13.condense([A] * N, [Bk] * N, h * Q, h * Ru, self.Pf)[:2]
+        self.P_UU, self.P_Us = V11.condense([A] * N, [Bk] * N, h * Q, h * Ru, self.Pf)[:2]
         self.tau_max, self.bounded, self.U = tau_max, bounded, None
         self.lo, self.hi = -tau_max * np.ones(3 * N), tau_max * np.ones(3 * N)
 
     def __call__(self, R, Om, Rd=I3):
-        s0 = np.r_[V13.log_so3(Rd.T @ R), Om]
+        s0 = np.r_[V11.log_so3(Rd.T @ R), Om]
         if not self.bounded:
             return np.clip(-self.K @ s0, -self.tau_max, self.tau_max)
         warm = None if self.U is None else np.r_[self.U[3:], np.zeros(3)]
-        self.U, _ = V13.box_qp(self.P_UU, self.P_Us @ s0, self.lo, self.hi, warm)
+        self.U, _ = V11.box_qp(self.P_UU, self.P_Us @ s0, self.lo, self.hi, warm)
         return self.U[:3]
 
 
@@ -765,10 +765,10 @@ def main():
             gap_told < 1e-6 * gap_untold, f"told {gap_told:.1e}, untold {gap_untold:.1e}")
 
     # filter: one-vehicle class against run_filters of verify/ch12.py on its scenario, same random numbers
-    sc = V14.Scenario(T=4.0)
-    res = V14.run_filters(sc, np.random.default_rng(5), 1, 60.0, 1.0, 1.0, which=("inv",), keep=True)
+    sc = V12.Scenario(T=4.0)
+    res = V12.run_filters(sc, np.random.default_rng(5), 1, 60.0, 1.0, 1.0, which=("inv",), keep=True)
     r5 = np.random.default_rng(5)
-    R0, v0, x0 = V14.initial_estimates(sc, r5, 1, 60.0, 1.0, 1.0)
+    R0, v0, x0 = V12.initial_estimates(sc, r5, 1, 60.0, 1.0, 1.0)
     ekf = InvariantEKF(R0[0], v0[0], x0[0], 1.0, 1.0, np.radians(60.0), sc.landmarks, sc.sig_g, sc.sig_a,
                        sc.sig_y, sc.h)
     gn = r5.normal(size=(sc.n, 1, 3)) * sc.sig_g
@@ -786,8 +786,8 @@ def main():
 
     # MPC: my class against ErrorStateMPC of verify/ch11.py, for its body and a target at rest
     rest = lambda t: (I3, np.zeros(3), np.zeros(3))  # noqa: E731
-    theirs = V13.ErrorStateMPC(rest, 0.2)
-    mine = AttitudeMPC(V13.J_B, V13.H_MPC, V13.N_MPC, V13.Q_MPC, V13.RU_MPC, V13.TAU_MAX)
+    theirs = V11.ErrorStateMPC(rest, 0.2)
+    mine = AttitudeMPC(V11.J_B, V11.H_MPC, V11.N_MPC, V11.Q_MPC, V11.RU_MPC, V11.TAU_MAX)
     worst = 0.0
     for _ in range(5):
         R, Om = expm_so3(rng.normal(size=3)), 2 * rng.normal(size=3)
@@ -950,7 +950,7 @@ def main():
     # ------------------------------------------------------------ local optimality (Chapters 7 and 11)
     Q, Ru = np.diag([1240.0] * 3 + [20.0] * 3), np.eye(3)
     from scipy.linalg import solve_continuous_are
-    A7 = V13.err_A(np.zeros(3), p0.J)
+    A7 = V11.err_A(np.zeros(3), p0.J)
     B7 = np.vstack([np.zeros((3, 3)), np.linalg.inv(p0.J)])
     K7 = np.linalg.solve(Ru, B7.T @ solve_continuous_are(A7, B7, Q, Ru))
     want = np.hstack([np.sqrt(1240.0) * I3, np.diag(np.sqrt(20.0 + 2 * np.diag(p0.J) * np.sqrt(1240.0)))])

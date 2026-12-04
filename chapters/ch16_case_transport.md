@@ -256,7 +256,7 @@ Now the same team carries a hose. Kotaru (2022, ch. 7) models it as a chain of l
 
 **Track.** At the equilibrium, [](#eq7-riccati) gives an $8\times48$ gain with poles between $-0.68$ and $-18$ s⁻¹. Start with every link 12° off and one end displaced by 8 cm: a largest joint error of 12 cm. With the gain it is below 1 cm after 1.4 s and at 0.08 mm after 6 s. With the equilibrium inputs alone the cable swings without end, and is still 8 cm off after 6 s. Along the figure-eight we integrate [](#eq7-riccati) backward over 8 s, as Kotaru does, with the linearization sampled every 20 ms. From the same kind of start the largest joint error is 0.4 mm RMS after the first three seconds ([](#fig16-cable)). Open loop it reaches 20 cm.
 
-![Two quadrotors carry a cable of five links along a reference generated from the curve of one joint by [](#thm9-chain). Dashed gray: the reference cable and the curve. Indigo: the simulated cable, started with every link 12° off, under the finite-horizon LQR about the reference.](figures/ch16-cable-strip.png){#fig16-cable anim="figures/ch16-cable.gif"}
+![Two quadrotors carry a cable of five links along a reference generated from the curve of one joint by [](#thm9-chain). Dashed gray: the reference cable and the curve. Indigo: the simulated cable, started with every link 12° off, under the finite-horizon LQR about the reference.](figures/ch16-cable-strip.png){#fig16-cable anim="figures/ch16-cable.mp4"}
 
 That is what the thesis reports too, at the same strength: simulations, for up to ten links and three vehicles, with a finite-horizon LQR about a flat reference. Its experiments (sec. 7.6) are of a different kind. Two quadrotors share one power tether, pass a window and reach over an obstacle to grasp, guided by waypoints. They show that the configuration is useful. They do not close a loop around the cable's shape.
 
@@ -295,7 +295,7 @@ The library's `step` advances every factor by its own exponential, [](#eq4-lie-e
 
 Here is the mission with every block connected ([](#fig16-flight)).
 
-![The mission. Dashed gray with hollow markers: the reference of the payload and of each vehicle. The bars are the three tensions, and the short line across them is $T_{\min}$. Watch the vehicles stop short of their hollow markers in the gap: the reference asks for 0.76 m and the team holds 0.82 m.](figures/ch16-flight-strip.png){#fig16-flight anim="figures/ch16-flight.gif"}
+![The mission. Dashed gray with hollow markers: the reference of the payload and of each vehicle. The bars are the three tensions, and the short line across them is $T_{\min}$. Watch the vehicles stop short of their hollow markers in the gap: the reference asks for 0.76 m and the team holds 0.82 m.](figures/ch16-flight-strip.png){#fig16-flight anim="figures/ch16-flight.mp4"}
 
 The payload follows its reference to 1.6 cm RMS and 4.1 cm at worst. It tilts by at most 3.2°. It arrives 0.1 mm from the target, level to 0.01°. The tensions stay between 2.30 and 3.07 N. The closest pair of vehicles is 0.819 m apart with $H_{ij} \ge 0.030$, and the rotors pass 5 cm from the walls. The thrust peaks at 20.0 N of 22. Both programs are feasible at every step. The tension program has active constraints for 2.8 s and the safety filter changes the thrust for 1.1 s.
 

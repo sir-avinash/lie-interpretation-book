@@ -163,7 +163,7 @@ def three_frame(t):
 
 
 def three_anim():
-    animate(three_frame, OUT / "ch10-three.gif", OUT / "ch10-three-strip.png", n=121, fps=12, width_px=700,
+    animate(three_frame, OUT / "ch10-three.mp4", OUT / "ch10-three-strip.png", n=121, fps=12, width_px=700,
             stills=(0.0, 0.3, 0.6, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -358,7 +358,7 @@ def hour_frame(t):
 
 
 def hour_anim():
-    animate(hour_frame, OUT / "ch10-hour.gif", OUT / "ch10-hour-strip.png", n=144, fps=12, width_px=720,
+    animate(hour_frame, OUT / "ch10-hour.mp4", OUT / "ch10-hour-strip.png", n=144, fps=12, width_px=720,
             stills=(0.1, 0.36, 0.61, 0.97), strip_px=900, strip_cols=2, hold=2.0)
 
 

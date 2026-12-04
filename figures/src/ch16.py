@@ -190,8 +190,8 @@ def flight_frame(u):
 
 
 def flight():
-    animate(flight_frame, OUT / "ch16-flight.gif", OUT / "ch16-flight-strip.png", n=132, fps=11,
-            width_px=700, stills=(0.08, 0.315, 0.44, 1.0), strip_px=900, strip_cols=2, colors=48)
+    animate(flight_frame, OUT / "ch16-flight.mp4", OUT / "ch16-flight-strip.png", n=132, fps=11,
+            width_px=700, stills=(0.08, 0.315, 0.44, 1.0), strip_px=900, strip_cols=2)
 
 
 # ------------------------------------------------------------------ 4. what each protection does
@@ -249,8 +249,8 @@ def cable_frame(u):
 
 
 def cable():
-    animate(cable_frame, OUT / "ch16-cable.gif", OUT / "ch16-cable-strip.png", n=96, fps=12,
-            width_px=640, stills=(0.0, 0.12, 0.5, 1.0), strip_px=860, strip_cols=2, colors=40)
+    animate(cable_frame, OUT / "ch16-cable.mp4", OUT / "ch16-cable-strip.png", n=96, fps=12,
+            width_px=640, stills=(0.0, 0.12, 0.5, 1.0), strip_px=860, strip_cols=2)
 
 
 if __name__ == "__main__":

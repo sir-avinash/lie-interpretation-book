@@ -156,7 +156,7 @@ def puzzle_frame(t):
 
 
 def puzzle():
-    animate(puzzle_frame, OUT / "ch07-puzzle.gif", OUT / "ch07-puzzle-strip.png", n=96, fps=13, width_px=760,
+    animate(puzzle_frame, OUT / "ch07-puzzle.mp4", OUT / "ch07-puzzle-strip.png", n=96, fps=13, width_px=760,
             stills=(0.0, 0.45, 0.62, 0.95), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -227,7 +227,7 @@ def variation_frame(t):
 
 def variation():
     n = int(round((VAR_T1 - VAR_T0) * VAR_SLOW * VAR_FPS)) + 1
-    animate(variation_frame, OUT / "ch07-variation.gif", OUT / "ch07-variation-strip.png", n=n, fps=VAR_FPS,
+    animate(variation_frame, OUT / "ch07-variation.mp4", OUT / "ch07-variation-strip.png", n=n, fps=VAR_FPS,
             width_px=620, stills=(0.08, 0.4, 0.7, 1.0), strip_px=760, strip_cols=2, hold=1.6)
 
 
@@ -297,7 +297,7 @@ def planes_frame(t):
 
 
 def two_planes():
-    animate(planes_frame, OUT / "ch07-planes.gif", OUT / "ch07-planes-strip.png", n=84, fps=13,
+    animate(planes_frame, OUT / "ch07-planes.mp4", OUT / "ch07-planes-strip.png", n=84, fps=13,
             width_px=680, stills=(0.0, 0.27, 0.5, 1.0), strip_px=820, strip_cols=2, hold=1.6)
 
 
@@ -371,7 +371,7 @@ def linear_frame(t):
 
 
 def linear_vs_nonlinear():
-    animate(linear_frame, OUT / "ch07-linear.gif", OUT / "ch07-linear-strip.png", n=84, fps=12, width_px=760,
+    animate(linear_frame, OUT / "ch07-linear.mp4", OUT / "ch07-linear-strip.png", n=84, fps=12, width_px=760,
             stills=(0.15, 0.5, 0.75, 1.0), strip_px=900, strip_cols=2, hold=2.0)
 
 
@@ -422,7 +422,7 @@ def hold_frame(t):
 
 def hold_figure():
     n = int(round(HOLD_T * HOLD_SLOW * HOLD_FPS)) + 1
-    animate(hold_frame, OUT / "ch07-hold.gif", OUT / "ch07-hold-strip.png", n=n, fps=HOLD_FPS, width_px=760,
+    animate(hold_frame, OUT / "ch07-hold.mp4", OUT / "ch07-hold-strip.png", n=n, fps=HOLD_FPS, width_px=760,
             stills=(0.0, 0.23, 0.4, 1.0), strip_px=900, strip_cols=2, hold=1.8)
 
 
@@ -493,7 +493,7 @@ def gain_frame(t):
 
 def gain_history():
     n = int(round(V.Flip().T * GAIN_SLOW * GAIN_FPS)) + 1
-    animate(gain_frame, OUT / "ch07-gain.gif", OUT / "ch07-gain-strip.png", n=n, fps=GAIN_FPS, width_px=760,
+    animate(gain_frame, OUT / "ch07-gain.mp4", OUT / "ch07-gain-strip.png", n=n, fps=GAIN_FPS, width_px=760,
             stills=(0.1, 0.34, 0.62, 1.0), strip_px=900, strip_cols=2, hold=1.8)
 
 

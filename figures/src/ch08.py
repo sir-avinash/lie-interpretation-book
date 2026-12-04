@@ -252,7 +252,7 @@ def cone_frame(t):
 
 
 def cone():
-    animate(cone_frame, OUT / "ch08-cone.gif", OUT / "ch08-cone-strip.png", n=90, fps=13,
+    animate(cone_frame, OUT / "ch08-cone.mp4", OUT / "ch08-cone-strip.png", n=90, fps=13,
             width_px=720, stills=(0.1, 0.42, 0.7, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -318,7 +318,7 @@ def obstacle_frame(t):
 
 
 def obstacle():
-    animate(obstacle_frame, OUT / "ch08-obstacle.gif", OUT / "ch08-obstacle-strip.png", n=84, fps=13,
+    animate(obstacle_frame, OUT / "ch08-obstacle.mp4", OUT / "ch08-obstacle-strip.png", n=84, fps=13,
             width_px=720, stills=(0.1, 0.4, 0.62, 1.0), strip_px=900, strip_cols=2)
 
 

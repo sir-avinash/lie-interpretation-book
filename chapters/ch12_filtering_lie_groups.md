@@ -15,7 +15,7 @@ The extended Kalman filter now does what it always does. It linearizes the model
 
 Here is a question that sounds like wishful thinking. Could the estimation error be defined so that its dynamics do not involve the estimate at all? Then the covariance would be computed from a model that is right however wrong the estimate is. For inertial navigation the answer is yes. It takes the right group and the right error.
 
-![Two filters, one bad start. A vehicle flies a banked loop past three landmarks, and both filters begin 170° wrong in attitude with the same covariance and the same readings. The truth is the dashed gray path, here and in every figure of this chapter. The invariant filter (indigo) is on the path within a few seconds. The conventional one (terracotta) wanders meters away first and comes back the long way round.](figures/ch12-opening-strip.png){#fig12-opening anim="figures/ch12-opening.gif"}
+![Two filters, one bad start. A vehicle flies a banked loop past three landmarks, and both filters begin 170° wrong in attitude with the same covariance and the same readings. The truth is the dashed gray path, here and in every figure of this chapter. The invariant filter (indigo) is on the path within a few seconds. The conventional one (terracotta) wanders meters away first and comes back the long way round.](figures/ch12-opening-strip.png){#fig12-opening anim="figures/ch12-opening.mp4"}
 
 ## A compass and a gyroscope {#sec12-circle}
 
@@ -59,7 +59,7 @@ Somewhere on an arc of radius ten meters about your starting point. If a thousan
 
 [](#fig12-banana) runs the experiment for a planar robot whose pose lies in $\SE(2)$. Its initial pose is a concentrated Gaussian with 0.25 m of position and 23° of heading uncertainty, and it then drives 10 m by exact dead reckoning. The cloud of positions bends into the shape that roboticists call the banana. Its forward coordinate has a skewness of −2.3. In exponential coordinates the same samples have a skewness below 0.03 in every component, and their covariance agrees with the one a linear equation predicts to within 2%, which is sampling error for 4000 samples. Long et al. (2012) put it in a title: the banana distribution is Gaussian. The next section shows why it is exactly so here, and where the exactness ends.
 
-![The banana is Gaussian. Left: 4000 dead-reckoned poses of a planar robot, with the ellipse a Gaussian fitted to the positions would draw (terracotta) and the image of the covariance ellipse from exponential coordinates (indigo). Right: the same samples in exponential coordinates, where the cloud stays an ellipse and only shears.](figures/ch12-banana-strip.png){#fig12-banana anim="figures/ch12-banana.gif"}
+![The banana is Gaussian. Left: 4000 dead-reckoned poses of a planar robot, with the ellipse a Gaussian fitted to the positions would draw (terracotta) and the image of the covariance ellipse from exponential coordinates (indigo). Right: the same samples in exponential coordinates, where the cloud stays an ellipse and only shears.](figures/ch12-banana-strip.png){#fig12-banana anim="figures/ch12-banana.mp4"}
 
 The two errors of [](#eq12-errors) describe the same cloud in two frames. [](#thought3-remount) said what each ignores: $E_r$ does not notice a remounted sensor, and $E_\ell$ does not notice a moved world frame. Their logarithms are related by the adjoint of [](#eq2-ad-se3),
 

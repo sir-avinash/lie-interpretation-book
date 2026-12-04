@@ -21,7 +21,7 @@ $$
 
 where $\rho$ is the body-frame vector from the pivot to the center of mass. One line. The mass matrix is $J$, a constant.
 
-![The puzzle of this chapter. A 3D pendulum is released and swings twice to within about a degree of the attitude where its pitch is 90°, with the body axis $R\,e_1$ vertical. The body does nothing special there. The condition number of the Euler-angle mass matrix $E\T J E$ spikes at each pass. That of $J$ stays at 2.5.](figures/ch04-pendulum-strip.png){#fig4-pendulum anim="figures/ch04-pendulum.gif"}
+![The puzzle of this chapter. A 3D pendulum is released and swings twice to within about a degree of the attitude where its pitch is 90°, with the body axis $R\,e_1$ vertical. The body does nothing special there. The condition number of the Euler-angle mass matrix $E\T J E$ spikes at each pass. That of $J$ stays at 2.5.](figures/ch04-pendulum-strip.png){#fig4-pendulum anim="figures/ch04-pendulum.mp4"}
 
 Where both work they give the same motion. But take a body with $J = \operatorname{diag}(0.20, 0.25, 0.10)$ kg·m² and look at how hard each mass matrix is to invert ([](#fig4-euler-cond)). The condition number of $J$ is 2.5 at every attitude. The condition number of $E\T J E$ is 2.5 when the body is level, 25 at 60° of pitch, 974 at 85°, and $2.4\times10^4$ at 89°. At 90° the matrix is singular and cannot be inverted at all.
 
@@ -85,7 +85,7 @@ $$
 
 This is the variation on the sphere of [](#def3-variation), with the velocity rule [](#eq3-delta-qdot). Each $q_\epsilon(t)$ is $q(t)$ turned by the angle $\epsilon\|\xi\|$ about $\xi$, so its length is still one ([](#fig4-variation)). A component of $\xi$ along $q$ turns $q$ about itself and does nothing, so we take $\xi\cdot q = 0$. The fixed endpoints become $\xi(0) = \xi(t_f) = 0$.
 
-![Hamilton's principle on the sphere. The indigo path $q(t)$ is a computed swing of a 1 kg bob on a 1 m rod. The teal path is $q(t)$ turned about $\xi(t)$ by the angle $\epsilon\|\xi\|$, so it stays on the sphere and keeps its endpoints. The arrows show how far five of its points have moved. Right: the action of the varied path, computed for each $\epsilon$. It is stationary at $\epsilon = 0$.](figures/ch04-variation-strip.png){#fig4-variation anim="figures/ch04-variation.gif"}
+![Hamilton's principle on the sphere. The indigo path $q(t)$ is a computed swing of a 1 kg bob on a 1 m rod. The teal path is $q(t)$ turned about $\xi(t)$ by the angle $\epsilon\|\xi\|$, so it stays on the sphere and keeps its endpoints. The arrows show how far five of its points have moved. Right: the action of the varied path, computed for each $\epsilon$. It is stationary at $\epsilon = 0$.](figures/ch04-variation-strip.png){#fig4-variation anim="figures/ch04-variation.mp4"}
 
 Now the three moves. Varying and integrating by parts work exactly as before and give
 
@@ -232,7 +232,7 @@ Put a rubber band round a paperback so it stays shut. It has three natural axes:
 Nothing pushed it. There is no torque in the air. Euler's equation [](#eq4-euler-free) is doing this by itself ([](#fig4-book)).
 :::
 
-![The three tosses, computed from Euler's equation for the book of [](#ex4-book) at two revolutions per second. Left: the book in the world frame. The dashed arrow is its angular momentum $R J\Omega$, which never moves. Right: the body angular momentum $J\Omega$ on its sphere. Spun about $e_3$ or $e_1$ the book keeps its axis. Spun about $e_2$ it turns over, and then comes back.](figures/ch04-book-strip.png){#fig4-book anim="figures/ch04-book.gif"}
+![The three tosses, computed from Euler's equation for the book of [](#ex4-book) at two revolutions per second. Left: the book in the world frame. The dashed arrow is its angular momentum $R J\Omega$, which never moves. Right: the body angular momentum $J\Omega$ on its sphere. Spun about $e_3$ or $e_1$ the book keeps its axis. Spun about $e_2$ it turns over, and then comes back.](figures/ch04-book-strip.png){#fig4-book anim="figures/ch04-book.mp4"}
 
 Here is the reason. In the body frame, $J\Omega$ moves on a sphere, since its length is conserved. It must also stay on a level set of the energy. Draw those level sets on the sphere ([](#fig4-polhodes), left). Around the axes of smallest and largest inertia they are closed loops: a spin that starts near those axes stays near. At the intermediate axis the level sets cross. A spin that starts there is carried along the crossing to the opposite side of the sphere, and back.
 
@@ -299,7 +299,7 @@ $$
 
 For $m_Q = 1.5$ kg and $m_L = 0.3$ kg in hover, $q = -e_3$, $R = I$ and $f = (m_Q + m_L)g = 17.7$ N, which gives $T = m_L g = 2.94$ N as it should.
 
-![Cut the motors, simulated with [](#eq4-load) for the same two masses and $l = 1$ m. The quadrotor flies level at hover thrust with the load swinging, and the thrust is cut as the cable passes the vertical. The cable keeps turning at a constant rate: the gray lines show it every 0.14 s. The center of mass leaves its level line for a parabola. The tension drops from 4.3 N to 1.4 N and stays there, positive because the cable is still turning.](figures/ch04-cut-strip.png){#fig4-cut anim="figures/ch04-cut.gif"}
+![Cut the motors, simulated with [](#eq4-load) for the same two masses and $l = 1$ m. The quadrotor flies level at hover thrust with the load swinging, and the thrust is cut as the cable passes the vertical. The cable keeps turning at a constant rate: the gray lines show it every 0.14 s. The center of mass leaves its level line for a parabola. The tension drops from 4.3 N to 1.4 N and stays there, positive because the cable is still turning.](figures/ch04-cut-strip.png){#fig4-cut anim="figures/ch04-cut.mp4"}
 
 ::: {.warning #warn4-slack name="A cable cannot push"}
 Equations [](#eq4-load) assume a taut cable. They stay smooth when [](#eq4-load-tension) goes negative, and will then simulate a cable that pushes. Monitor the sign of $T$. When it reaches zero the load is in free fall, and the model must switch to two separate bodies until the cable snaps taut again. The flat map of the load fails at the same instant, and well before it the map asks for torques no vehicle has ([](#sec9-limits)).

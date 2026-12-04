@@ -39,7 +39,7 @@ $$
 Try it with a real string. Move the weight slowly and your hand travels with it, a little less far. With $l = 1$ m and two radians per second, the weight reaches 30 cm when the hand is at 18 cm. Speed up to the pendulum's own rate, $\sqrt{g/l} = 3.13$ rad/s, and your hand hardly moves at all: 1.3 cm. That is what a pendulum is. Go faster still, 4.5 rad/s, and your hand must move *against* the weight: it is at $-23$ cm when the weight is at $+30$ cm ([](#fig9-hand)). You can feel all three.
 :::
 
-![The weight is asked to slide along the level indigo line, $x_L = 0.3\cos(\text{rate}\cdot t)$ m, at three rates. The terracotta arrow is the missing force $m_L(\ddot x_L + g\,e_3)$, drawn from the weight. The string lies along it, and the hand (hollow marker) is where [](#eq9-hand) puts it. The thick bar above each hand shows how far it travels. Slow: the hand moves with the weight, less far. At the pendulum's own rate it is nearly still. Fast: it moves opposite.](figures/ch09-hand-strip.png){#fig9-hand anim="figures/ch09-hand.gif"}
+![The weight is asked to slide along the level indigo line, $x_L = 0.3\cos(\text{rate}\cdot t)$ m, at three rates. The terracotta arrow is the missing force $m_L(\ddot x_L + g\,e_3)$, drawn from the weight. The string lies along it, and the hand (hollow marker) is where [](#eq9-hand) puts it. The thick bar above each hand shows how far it travels. Slow: the hand moves with the weight, less far. At the pendulum's own rate it is nearly still. Fast: it moves opposite.](figures/ch09-hand-strip.png){#fig9-hand anim="figures/ch09-hand.mp4"}
 
 Look at what [](#eq9-hand) did. The hand has to obey a differential equation for the weight to follow a path. We never solved it. We read the answer off the path and its second derivative. The price is the two derivatives, and one condition: the missing force must not vanish. If the weight is in free fall, $\ddot x_L = -g\,e_3$, there is no direction to point the string along.
 
@@ -184,7 +184,7 @@ One lap takes 6.28 s. The flat map says: the tension stays between 2.76 and 3.14
 Now fly it. Start the library's model in the state the map gives at $t = 0$ and apply $f(t)$ and $\tau(t)$ open loop for two laps ([](#fig9-eight)). With a 5 ms time step the load ends $9\times10^{-8}$ m from where it should be, and the error falls by sixteen when the step is halved.
 :::
 
-![The figure-eight of [](#ex9-eight), flown open loop on the model of [](#eq4-load). The dashed gray curve with the hollow marker is the curve drawn for the load. The solid indigo trace is the simulated load, driven only by the thrust and torque that the flat map computed. The terracotta arrow is the missing force $m_L(\ddot x_L + g\,e_3)$: the cable lies along it at every instant.](figures/ch09-eight-strip.png){#fig9-eight anim="figures/ch09-eight.gif"}
+![The figure-eight of [](#ex9-eight), flown open loop on the model of [](#eq4-load). The dashed gray curve with the hollow marker is the curve drawn for the load. The solid indigo trace is the simulated load, driven only by the thrust and torque that the flat map computed. The terracotta arrow is the missing force $m_L(\ddot x_L + g\,e_3)$: the cable lies along it at every instant.](figures/ch09-eight-strip.png){#fig9-eight anim="figures/ch09-eight.mp4"}
 
 The cable cost two derivatives and one new condition, $T > 0$. A longer chain should cost more of both.
 
@@ -200,7 +200,7 @@ $$
 
 with $T_{n+1} = 0$. Summed up, the tension vector of link $i$ balances the missing forces of all the masses below it. Each link direction is the unit vector of the tension vector, each tension is its length, and the next joint up follows. At the top, the thrust vector is $F = (m_Q + m_0)(\ddot x_0 + g\,e_3) - T_1 q_1$, and the quadrotor's map takes over ([](#fig9-chain)).
 
-![The recursion [](#eq9-chain) on a cable of three links. Only the curve of the free end is given. The missing force of the lowest mass fixes the last link, which places the next joint. The terracotta arrow is the tension vector of the link being placed. At the top, what remains is the thrust. Then time runs, open loop on the library's model, and the whole cable follows from the one curve.](figures/ch09-chain-strip.png){#fig9-chain anim="figures/ch09-chain.gif"}
+![The recursion [](#eq9-chain) on a cable of three links. Only the curve of the free end is given. The missing force of the lowest mass fixes the last link, which places the next joint. The terracotta arrow is the tension vector of the link being placed. At the top, what remains is the thrust. Then time runs, open loop on the library's model, and the whole cable follows from the one curve.](figures/ch09-chain-strip.png){#fig9-chain anim="figures/ch09-chain.mp4"}
 
 Each link costs two derivatives, exactly as the single cable did. So the position of the quadrotor contains $x_n^{(2n)}$, the thrust $x_n^{(2n+2)}$, and the torque $x_n^{(2n+4)}$. With one link, six. With three, ten.
 

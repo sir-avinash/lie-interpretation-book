@@ -197,7 +197,7 @@ The difference is the term $(q\cdot\omega_d)\; q\times e_q$ in [](#eq3-eq-dot). 
 
 [](#fig6-sphere) shows the law at work. The reference circles on a cone 35° from the vertical at 1.2 rad/s, and $k_q = 16$, $k_\omega = 5.6$. A start 60° away is inside 5° after 0.75 s. From 170° it takes 1.97 s, and from 179.9° it takes 4.16 s.
 
-![Three simulated starts chase a reference direction that circles on a cone. The start 60° away closes in at once. The start 179.9° away sits near the antipode of the reference, which moves too, before it falls toward it.](figures/ch06-sphere-strip.png){#fig6-sphere anim="figures/ch06-sphere.gif"}
+![Three simulated starts chase a reference direction that circles on a cone. The start 60° away closes in at once. The start 179.9° away sits near the antipode of the reference, which moves too, before it falls toward it.](figures/ch06-sphere-strip.png){#fig6-sphere anim="figures/ch06-sphere.mp4"}
 
 A direction with a force on it is fully actuated, as the rigid body was. Most flying machines are not.
 
@@ -248,7 +248,7 @@ The cascade is triangular: attitude drives position and nothing comes back. That
 The reference is a circle of radius 1.5 m flown at 1 rad/s with a vertical wobble, heading along the tangent. Position gains are $k_x = 16m$ and $k_v = 5.6m$. Release the vehicle at rest, 0.88 m from the reference, rolled 178° ([](#fig6-cascade)). Then $\Psi_R(0) = 1.55$. For the first 0.20 s the desired thrust $F_d\cdot R e_3$ is negative. Rotors cannot pull, so we clip it at zero and the vehicle falls while it turns. It is right side up after 0.30 s. It drops 0.94 m below the reference, the position error peaks at 1.55 m, and it is back within 5 cm after 1.94 s. The peak thrust is 144 N, more than three times the hover thrust of 42.6 N, and the peak torque is 18 N·m.
 :::
 
-![The run of [](#ex6-inverted). The vehicle starts inverted beside the reference circle, cuts its thrust, rights itself while it falls, then climbs back and locks on. The short arrow is the thrust axis $R e_3$. The long one is the force $F_d$ that the position loop asks for.](figures/ch06-cascade-strip.png){#fig6-cascade anim="figures/ch06-cascade.gif"}
+![The run of [](#ex6-inverted). The vehicle starts inverted beside the reference circle, cuts its thrust, rights itself while it falls, then climbs back and locks on. The short arrow is the thrust axis $R e_3$. The long one is the force $F_d$ that the position loop asks for.](figures/ch06-cascade-strip.png){#fig6-cascade anim="figures/ch06-cascade.mp4"}
 
 Those thrust and torque peaks are a warning about the word "exact", and so is this.
 

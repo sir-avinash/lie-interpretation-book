@@ -347,7 +347,7 @@ def plate_frame(t):
 
 
 def plate():
-    animate(plate_frame, OUT / "ch01-plate.gif", OUT / "ch01-plate-strip.png", n=110, fps=14,
+    animate(plate_frame, OUT / "ch01-plate.mp4", OUT / "ch01-plate-strip.png", n=110, fps=14,
             width_px=720, stills=(0.0, 0.43, 0.70, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -441,7 +441,7 @@ def heading_frame(t):
 
 
 def heading():
-    animate(heading_frame, OUT / "ch01-heading.gif", OUT / "ch01-heading-strip.png", n=96, fps=14,
+    animate(heading_frame, OUT / "ch01-heading.mp4", OUT / "ch01-heading-strip.png", n=96, fps=14,
             width_px=720, stills=(0.0, 0.30, 0.54, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -531,7 +531,7 @@ def gimbal_frame(t):
 
 
 def gimbals():
-    animate(gimbal_frame, OUT / "ch01-gimbals.gif", OUT / "ch01-gimbals-strip.png", n=110, fps=14,
+    animate(gimbal_frame, OUT / "ch01-gimbals.mp4", OUT / "ch01-gimbals-strip.png", n=110, fps=14,
             width_px=720, stills=(0.0, 0.39, 0.53, 0.79), strip_px=900, strip_cols=2)
 
 
@@ -635,7 +635,7 @@ def unwinding_frame(t):
 
 
 def unwinding():
-    animate(unwinding_frame, OUT / "ch01-unwinding.gif", OUT / "ch01-unwinding-strip.png", n=104, fps=14,
+    animate(unwinding_frame, OUT / "ch01-unwinding.mp4", OUT / "ch01-unwinding-strip.png", n=104, fps=14,
             width_px=720, stills=(0.0, 0.30, 0.45, 1.0), strip_px=900, strip_cols=2)
 
 
@@ -684,7 +684,7 @@ def flow_frame(t):
 
 
 def flow():
-    animate(flow_frame, OUT / "ch01-flow.gif", OUT / "ch01-flow-strip.png", n=90, fps=14,
+    animate(flow_frame, OUT / "ch01-flow.mp4", OUT / "ch01-flow-strip.png", n=90, fps=14,
             width_px=680, stills=(0.0, 0.36, 0.6, 1.0), strip_px=900, strip_cols=2)
 
 

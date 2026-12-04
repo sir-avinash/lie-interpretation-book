@@ -220,7 +220,7 @@ All three respect the bound at every step ([](#tbl11-flip)). The clipped regulat
 
 :::
 
-![Receding horizon on the flip of [](#ex11-flip). Left: the thrust axis $R\,e_3$ (indigo) chases the reference (dashed), and the plan for the next 25 steps (teal) is redrawn at every sample. Right: the pitch torque. The reference asks for more than the bound allows (shaded). The plan stays inside and makes up the difference before and after.](figures/ch11-horizon-strip.png){#fig11-horizon anim="figures/ch11-horizon.gif"}
+![Receding horizon on the flip of [](#ex11-flip). Left: the thrust axis $R\,e_3$ (indigo) chases the reference (dashed), and the plan for the next 25 steps (teal) is redrawn at every sample. Right: the pitch torque. The reference asks for more than the bound allows (shaded). The plan stays inside and makes up the difference before and after.](figures/ch11-horizon-strip.png){#fig11-horizon anim="figures/ch11-horizon.mp4"}
 
 ![The flip of [](#ex11-flip). Top: attitude error of the three controllers. Bottom: pitch torque of the saturated LQR and of the error-state MPC against the feedforward and the bound.](figures/ch11-tracking.svg){#fig11-tracking}
 
@@ -324,7 +324,7 @@ We implemented [](#eq11-kkt) and [](#eq11-newton-kkt) for the problem [](#eq11-d
 Start from the shortest turn, which violates the cone at 9 of its 19 interior steps. The solver converges in 20 iterations to a residual below $10^{-8}$ ([](#fig11-cone), [](#fig11-ipm)). Every attitude at every iteration is a rotation to $10^{-15}$. The camera axis dips under the cone and grazes it at one step. Nine torque bounds are active. The detour costs 3.4% more effort than the same turn with no cone. SciPy's SLSQP, given the problem in a different form (torques only, the dynamics rolled out), returns the same cost to $10^{-7}$.
 :::
 
-![The interior-point method at work on [](#ex11-cone). The first guess sweeps the camera axis $R_k e_1$ through the keep-out cone. Early iterates, with a large barrier parameter $\mu$, stay well clear of it. As $\mu$ shrinks the path tightens until it grazes the cone.](figures/ch11-cone-strip.png){#fig11-cone anim="figures/ch11-cone.gif"}
+![The interior-point method at work on [](#ex11-cone). The first guess sweeps the camera axis $R_k e_1$ through the keep-out cone. Early iterates, with a large barrier parameter $\mu$, stay well clear of it. As $\mu$ shrinks the path tightens until it grazes the cone.](figures/ch11-cone-strip.png){#fig11-cone anim="figures/ch11-cone.mp4"}
 
 ![Left: the KKT residual of [](#ex11-cone) and the barrier parameter at each iteration. Right: the nonzero entries of the matrix in [](#eq11-newton-kkt), with unknowns ordered by stage.](figures/ch11-ipm.svg){#fig11-ipm}
 
