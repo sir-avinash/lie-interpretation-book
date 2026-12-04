@@ -808,7 +808,7 @@ def geomech_checks(ck, rng):
 
 def qp_checks(ck):
     """solve_qp on degenerate problems (against scipy), against its first version on
-    well-posed ones, and on the problem of Chapter 19 where that first version failed."""
+    well-posed ones, and on the problem of Chapter 16 where that first version failed."""
     from itertools import combinations
     from scipy.optimize import minimize
 
@@ -885,8 +885,8 @@ def qp_checks(ck):
             worst = max(worst, np.abs(z - z1).max())
         agree += 1
     ck.close(f"solve_qp equals its first version on {agree} well-posed problems", worst, 0, tol=0.0)
-    # Chapter 19: tension distribution in the internal forces at a random wrench near hover
-    # (verify/ch19.py, rng 19, wrench 32 of 200). Rows 0-2 vanish up to rounding, and row 2 asks 0 <= -0.17.
+    # Chapter 16: tension distribution in the internal forces at a random wrench near hover
+    # (verify/ch16.py, rng 19, wrench 32 of 200). Rows 0-2 vanish up to rounding, and row 2 asks 0 <= -0.17.
     A19 = np.array([[6.9388939039072284e-18, -2.2204460492503131e-16, -2.8711432569932071e-16],
                     [1.8151096149288602e-17, 3.9529527174536276e-17, 1.0147774787647661e-16],
                     [2.4789013472352254e-17, 3.3282543414328419e-17, 1.3498700122968328e-16],
@@ -896,7 +896,7 @@ def qp_checks(ck):
     b19 = np.array([0.6452437718544444, 0.40974417909006156, -0.17116565676053686,
                     -0.1678412818041436, -0.43936173594442063, -0.25864228238646225])
     z1 = solve_qp_v1(np.eye(3), np.zeros(3), A19, b19)
-    ck.true("Chapter 19's problem: the first version returns a huge point", z1 is not None and np.abs(z1).max() > 1e12,
+    ck.true("Chapter 16's problem: the first version returns a huge point", z1 is not None and np.abs(z1).max() > 1e12,
             f"|z| {np.abs(z1).max():.1e}")
     ck.true("... and solve_qp reports it infeasible", solve_qp(np.eye(3), np.zeros(3), A19, b19) is None)
     # the same kind at random: n - 1 rows that vanish up to rounding, one of them with b < 0

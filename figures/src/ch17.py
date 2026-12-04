@@ -1,8 +1,9 @@
 """Figures for Chapter 17.  Run: python figures/src/ch17.py
 
-Every curve and every pose is a simulation from verify/ch17.py, the script that checks
-the chapter. The flights take a few seconds each and are kept, thinned, in
-verify/ch17_cache.pkl.
+Every pose and every curve is a simulation. The walks, the impact map and the motion
+primitive come from the robot model library (case_studies/robots/biped_walking.py); the
+turn plan, the skater and the pendulum experiment from verify/ch17.py, the script that
+checks the chapter. The runs take some seconds each and are kept in verify/ch17_cache.pkl.
 """
 import importlib.util
 import pickle
@@ -10,330 +11,395 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
+import matplotlib.pyplot as plt
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
-sys.path.insert(0, str(ROOT / "verify"))
+sys.path.insert(0, str(ROOT / "case_studies"))
 _spec = importlib.util.spec_from_file_location("ch17_verify", ROOT / "verify" / "ch17.py")
 m = importlib.util.module_from_spec(_spec)
 sys.modules["ch17_verify"] = m
 _spec.loader.exec_module(m)
-from figkit import (DASH, INDIGO, INK, MUTED, OCHRE, PEACH, TEAL, TERRACOTTA, Scene, animate,  # noqa: E402
-                    caption, halo, new_plot, quadrotor, save)
+from figkit import (DASH, INDIGO, INK, MUTED, PEACH, PERIWINKLE, SAND, TEAL, TERRACOTTA, Scene,  # noqa: E402
+                    animate, axis_through_box, box, caption, halo, new_plot, save)
+
+import robots  # noqa: E402
+from robots import biped_walking as bw  # noqa: E402
 
 OUT = ROOT / "figures"
 E1, E2, E3 = np.eye(3)
 SANS = dict(fontfamily="Source Sans 3")
-MS = m.Mission()
-PLAN = m.Plan(MS)
-KEEP = ("t", "x", "xd", "R", "xhat", "Rhat", "H", "e_x", "att_err", "pos_err", "Psi", "Psi_pred", "Df", "f",
-        "tilt", "dist", "active")
-THIN = 2                                # every second step is kept
-HF = THIN * MS.h                        # time between kept samples
-FLIGHTS = {
-    "full": (MS, {}),
-    "plain": (replace(MS, x_o=np.array([100.0, 0.0, 0.0])), dict(adapt=False, safety=False)),
-    "l1": (replace(MS, x_o=np.array([100.0, 0.0, 0.0])), dict(safety=False)),
-    "neither": (MS, dict(adapt="untold", safety="blind")),
-    "told": (MS, dict(safety="blind")),
-    "informed": (MS, dict(adapt="untold")),
-}
+TRIAD = (TERRACOTTA, TEAL, INDIGO)
+FACES = {(0, 1): PERIWINKLE, (0, -1): PERIWINKLE, (1, 1): SAND, (1, -1): SAND, (2, 1): PEACH, (2, -1): PEACH}
+LEG_FACES = {key: SAND for key in FACES}
+GHOST = "#9a9da6"
+GROUND = "#f4f1e8"
+GAIT = bw.Gait()
+biped = robots.get("reaction_mass_biped")
 _cache = {}
+_lims = {}
+KEEP = ("t", "step", "hip", "foot", "swing", "R1", "RP", "R2", "l", "slide", "a1", "aP", "a2", "V", "F", "tau_1",
+        "e_l", "H_foot", "ts")
 
 
-def flight(name):
-    """One flight of verify/ch17.py, computed once."""
+def _runs():
+    return {
+        "straight": lambda: bw.walk([0.0] * 10),
+        "turn": lambda: bw.walk(*[m.turn_plan()[0]], rolls=m.turn_plan()[1]),
+        "straight90": lambda: bw.walk([np.pi / 2] * 8),
+        "book": lambda: bw.walk([0.0] * 8, law=bw.book_law, record=0),
+        "book90": lambda: bw.walk([np.pi / 2] * 8, law=bw.book_law, record=0),
+    }
+
+
+def run(name):
+    """One run, computed once and kept until verify/ch17.py or the library's walking code changes."""
     path = ROOT / "verify" / "ch17_cache.pkl"
-    stamp = (ROOT / "verify" / "ch17.py").stat().st_mtime
+    stamp = tuple(f.stat().st_mtime for f in (ROOT / "verify" / "ch17.py", Path(bw.__file__),
+                                               ROOT / "case_studies" / "robots" / "reaction_mass_biped.py",
+                                               ROOT / "case_studies" / "robots" / "core.py"))
     if not _cache and path.exists():
         saved = pickle.loads(path.read_bytes())
         if saved.get("stamp") == stamp:
             _cache.update(saved)
     if name not in _cache:
-        ms, blocks = FLIGHTS[name]
-        o = m.fly(ms, **blocks)
-        _cache[name] = {key: o[key][::THIN].astype(np.float32) for key in KEEP}
-        _cache[name]["n_rel"] = o["n_rel"] // THIN
+        if name == "skater":
+            _cache[name] = m.skater()
+        elif name == "pendulum":
+            ns = m.chapter6_pendulum()
+            rng = np.random.default_rng(20)
+            _cache[name] = {ang: m.pendulum_deadline(ns, ang, 30, 0.35, rng) for ang in (10, 30, 60, 90, 120, 150)}
+        else:
+            o, steps = _runs()[name]()
+            keep = {k: o[k] for k in KEEP if k in o and len(o[k])}
+            keep["steps"] = [{k: v for k, v in s.items()} for s in steps]
+            _cache[name] = keep
         _cache["stamp"] = stamp
         path.write_bytes(pickle.dumps(_cache))
     return _cache[name]
 
 
-def reference_curve(t0, t1, n=400):
-    return np.array([PLAN(t)[0][0] for t in np.linspace(t0, t1, n)])
+# ------------------------------------------------------------------ drawing
+def draw_biped(s, foot, l, R1, RP, R2, slide, l_0=GAIT.l_0, triads=False, ghost=False, z=30, masses=True):
+    """The Reaction Mass Biped: two legs and a torso drawn with figkit.box, and the three
+    pairs of reaction masses on their rails. `foot` is the stance foot."""
+    hip = foot + l * R1 @ E3
+    toe = hip - l_0 * R2 @ E3
+    if ghost:
+        for a, b in ((foot, hip), (hip, toe)):
+            s.curve(np.array([a, b]), color=GHOST, lw=0.9, alpha=1.0, zorder=z - 8, linestyle=DASH)
+        s.dot(toe, color=GHOST, size=3.0, zorder=z - 8, hollow=True)
+        return hip, toe
+    legs = [(0.5 * (foot + hip), R1, l), (0.5 * (hip + toe), R2, l_0)]
+    legs.sort(key=lambda g: g[0] @ s.view)
+    for k, (c, R, length) in enumerate(legs):
+        box(s, c, R, (0.07, 0.07, length), LEG_FACES, zorder=z + 2 * k, lw=0.7)
+    s.dot(toe, color=INK, size=3.0, zorder=z + 6)
+    s.dot(foot, color=INK, size=3.0, zorder=z + 6)
+    dims = (0.26, 0.20, 0.32)
+    if masses:
+        for i in range(3):
+            a = slide[i] * RP[:, i]
+            for sign in (1, -1):
+                behind = (sign * a) @ s.view < 0
+                s.curve(np.array([hip, hip + sign * (a + 0.02 * RP[:, i])]), color=TEAL, lw=1.0, alpha=1.0,
+                        zorder=z + 7 if behind else z + 22)
+                s.dot(hip + sign * a, color=TEAL, size=3.8, zorder=z + 8 if behind else z + 23)
+    box(s, hip, RP, dims, FACES, zorder=z + 12)
+    if triads:
+        s.frame(0.5 * (foot + hip), R1, length=0.22, colors=TRIAD, lw=1.1, head=0.06, zorder=z + 30)
+        s.frame(0.5 * (hip + toe), R2, length=0.22, colors=TRIAD, lw=1.1, head=0.06, zorder=z + 30)
+        for i in range(3):
+            if RP[:, i] @ s.view > 0:
+                axis_through_box(s, hip, RP, dims, RP[:, i], 0.5, TRIAD[i], lw=1.2, head=0.07, zorder=z + 20)
+    return hip, toe
 
 
-def ground_shadow(s, pts, **kw):
-    """The curve dropped to the ground, to show height."""
-    flat = np.array(pts, float).copy()
-    flat[:, 2] = 0.0
-    s.curve(flat, color=MUTED, lw=0.6, alpha=1.0, zorder=3, **kw)
+def ground(s, x0, x1, y0, y1, z=2):
+    s.patch([np.array([x0, y0, 0.0]), np.array([x1, y0, 0.0]), np.array([x1, y1, 0.0]), np.array([x0, y1, 0.0])],
+            color=GROUND, alpha=1.0, edge=MUTED, lw=0.6, zorder=z)
 
 
-def scene_course(width=7.0):
-    s = Scene(width=width, height=width * 6.4 / 13.6, azim=-76, elev=17, xlim=(-2.9, 10.7), ylim=(-1.15, 5.25))
-    for p in MS.landmarks:
-        s.curve(np.array([[p[0], p[1], 0.0], p]), color=INK, lw=0.6, alpha=1.0, zorder=4)
-        s.dot(p, color=INK, size=4.5, zorder=12)
+def footprints(s, steps, upto=None, z=6):
+    pts = [st["foot"] for st in steps[:upto]]
+    for pnt in pts:
+        th = np.linspace(0, 2 * np.pi, 24)
+        ring = pnt + 0.05 * np.c_[np.cos(th), np.sin(th), 0 * th]
+        s.curve(ring, color=MUTED, lw=0.9, alpha=1.0, zorder=z)
+
+
+def pose(o, k):
+    return dict(foot=o["foot"][k], l=o["l"][k], R1=o["R1"][k], RP=o["RP"][k], R2=o["R2"][k], slide=o["slide"][k])
+
+
+# ------------------------------------------------------------------ 1. the opening picture
+def opening():
+    o = run("turn")
+    steps = o["steps"]
+    k = int(np.argmin(np.abs(o["t"] - (sum(st["step_time"] for st in steps[:7]) + 0.55))))
+    s = Scene(width=6.2, height=4.6, azim=-22, elev=16)
+    pp = pose(o, k)
+    c = pp["foot"]
+    ground(s, c[0] - 1.25, c[0] + 1.0, c[1] - 1.45, c[1] + 1.0)
+    near = [st for st in steps if abs(st["foot"][0] - c[0] + 0.125) < 1.05 and abs(st["foot"][1] - c[1] + 0.225) < 1.15]
+    footprints(s, near)
+    hip, toe = draw_biped(s, **pp, triads=True)
+    mid1 = 0.5 * (pp["foot"] + hip)
+    mid2 = 0.5 * (hip + toe)
+    s.label(mid1, r"$R_1$", dx=-16, dy=-14, color=INK)
+    s.label(mid2, r"$R_2$", dx=16, dy=-14, color=INK)
+    s.label(hip, r"$R_P$", dx=-34, dy=22, color=INK)
+    s.label(pp["foot"], "stance foot", dx=4, dy=-13, size=9, **SANS)
+    s.label(toe, "swing foot", dx=-34, dy=2, size=9, **SANS)
+    s.label(0.5 * (pp["foot"] + mid1), r"$l$", dx=11, dy=0, color=INK)
+    far = hip + pp["slide"][1] * pp["RP"][:, 1]
+    s.label(far, "reaction masses", dx=50, dy=10, size=9, color=TEAL, **SANS)
+    s.label(near[0]["foot"], "footprints", dx=0, dy=-13, size=9, color=MUTED, **SANS)
+    s.save(OUT / "ch17-biped.svg", pad=0.2)
+
+
+# ------------------------------------------------------------------ 2. the pendulum with a deadline
+def deadline():
+    data = run("pendulum")
+    angles = sorted(data)
+    fig, axes = new_plot(width=6.6, height=2.9, ncols=2)
+    for ax, (ig, ie), ylabel in ((axes[0], (0, 3), "angle left at the deadline (degrees)"),
+                                 (axes[1], (1, 4), "peak torque (N·m)")):
+        for col, color, name, dx in ((ig, INDIGO, "geometric law", -1.6), (ie, TERRACOTTA, "Euler-angle law", 1.6)):
+            med = [np.median(data[a][:, col]) for a in angles]
+            lo = [np.min(data[a][:, col]) for a in angles]
+            hi = [np.max(data[a][:, col]) for a in angles]
+            x = np.array(angles) + dx
+            ax.vlines(x, lo, hi, color=color, lw=1.2)
+            ax.plot(x, med, "o-", color=color, ms=4, lw=1.3, label=name)
+        ax.set_xticks(angles)
+        ax.set_xlabel("size of the initial error (degrees)", fontsize=9, **SANS)
+        ax.set_ylabel(ylabel, fontsize=9, **SANS)
+    axes[1].set_yscale("log")
+    axes[0].axvspan(5, 35, color=SAND, alpha=0.6, lw=0, zorder=0)
+    axes[1].axvspan(5, 35, color=SAND, alpha=0.6, lw=0, zorder=0)
+    axes[0].text(20, axes[0].get_ylim()[1] * 0.9, "walking", fontsize=9, ha="center", va="top", color=INK, **SANS)
+    axes[0].legend(frameon=False, prop={"family": "Source Sans 3", "size": 9}, loc="upper left", bbox_to_anchor=(0.28, 0.82))
+    fig.tight_layout()
+    save(fig, OUT / "ch17-deadline.svg")
+
+
+# ------------------------------------------------------------------ 3. the impact
+def impact_figure():
+    o = run("straight")
+    last = o["steps"][-1]
+    pre, post = last["pre"], last["post"]
+    s = Scene(width=6.6, height=3.5, azim=-72, elev=12)
+    gap = np.array([2.3, 0.0, 0.0])
+    sc_v, sc_i = 1.2, 0.42
+    side_off = 0.42 * s.right + 0.1 * E3
+    for side, origin in (("before", np.zeros(3)), ("after", gap)):
+        foot = origin
+        ground(s, origin[0] - 0.5, origin[0] + 1.15, -0.5, 0.5)
+        hip, toe = draw_biped(s, foot, pre.l, pre.R1, pre.RP, pre.R2, pre.slide)
+        if side == "before":
+            v = bw.hip_velocity(pre.l, pre.l_dot, pre.R1, pre.Omega1)
+            s.arrow(hip - side_off, hip - side_off + sc_v * v, color=INDIGO, zorder=80)
+            s.label(hip - side_off, f"hip velocity\n{np.linalg.norm(v):.2f} m/s", dx=-30, dy=16, size=9, color=INDIGO, **SANS)
+            s.label(foot, "stance foot", dx=-26, dy=-13, size=9, **SANS)
+            s.label(toe, "swing foot arrives", dx=34, dy=-13, size=9, **SANS)
+            s.label(hip + 0.75 * E3, "just before", dx=0, dy=0, size=10, **SANS)
+        else:
+            v = bw.hip_velocity(post.l, post.l_dot, post.R1, post.Omega1)
+            s.arrow(hip - side_off, hip - side_off + sc_v * v, color=INDIGO, zorder=80, head=0.05)
+            s.label(hip - side_off, f"hip velocity\n{np.linalg.norm(v):.2f} m/s", dx=-30, dy=16, size=9, color=INDIGO, **SANS)
+            s.arrow(toe, toe + sc_i * last["impulse"], color=TERRACOTTA, zorder=80)
+            s.label(toe + sc_i * last["impulse"], f"impulse\n{np.linalg.norm(last['impulse']):.2f} N·s", dx=26, dy=2, size=9, color=TERRACOTTA, **SANS)
+            s.label(toe, "new stance foot", dx=34, dy=-13, size=9, **SANS)
+            s.label(foot, "new swing foot", dx=-30, dy=-13, size=9, **SANS)
+            s.label(hip + 0.75 * E3, "just after", dx=0, dy=0, size=10, **SANS)
+    s.save(OUT / "ch17-impact.svg", pad=0.25)
+
+
+# ------------------------------------------------------------------ 4. the walk with a turn (animation)
+N_TURN = 150
+
+
+def turn_frame(t):
+    o = run("turn")
+    steps = o["steps"]
+    T = o["t"][-1]
+    k = int(np.argmin(np.abs(o["t"] - t * T)))
+    if "lims" not in _lims:
+        probe = Scene(azim=-128, elev=24)
+        pts = np.vstack([o["hip"] * np.array([1, 1, 0]) + np.array([dx, dy, 0]) for dx in (-0.5, 0.5) for dy in (-0.5, 0.5)]
+                        + [o["hip"] + np.array([0, 0, 0.45])])
+        xy = probe.project(pts)
+        plt.close(probe.fig)
+        _lims["lims"] = ((xy[:, 0].min() - 0.15, xy[:, 0].max() + 0.15), (xy[:, 1].min() - 0.55, xy[:, 1].max() + 0.75))
+    xlim, ylim = _lims["lims"]
+    s = Scene(width=6.6, height=6.6 * (ylim[1] - ylim[0]) / (xlim[1] - xlim[0]), azim=-128, elev=24, xlim=xlim, ylim=ylim)
+    ground(s, -0.6, 4.4, -0.7, 4.7)
+    n_done = int(o["step"][k])
+    footprints(s, steps, upto=n_done + 1)
+    s.curve((o["hip"][:k + 1:3] * np.array([1, 1, 0])) if k > 3 else o["hip"][:2] * np.array([1, 1, 0]),
+            color=INDIGO, lw=0.9, alpha=1.0, zorder=7)
+    pp = pose(o, k)
+    hd = m.turn_plan()[0]
+    d = bw.primitive(o["ts"][k], hd[n_done], GAIT)
+    draw_biped(s, pp["foot"], d["l"], d["R1"], d["RP"], d["R2"], d["slide"], ghost=True)
+    draw_biped(s, **pp)
+    # readout: the Lyapunov function of the tracking law
+    tr = s.ax.transAxes
+    Vmax = 6.0
+    val = min(o["V"][k], Vmax)
+    s.ax.add_patch(plt.Rectangle((0.03, 0.795), 0.3 * val / Vmax, 0.022, fc=TERRACOTTA, ec="none", zorder=90, transform=tr))
+    s.ax.plot([0.03, 0.03], [0.785, 0.827], color=INK, lw=0.8, zorder=91, transform=tr)
+    s.ax.text(0.03, 0.855, "tracking error, measured by the Lyapunov function", fontsize=8.6, ha="left", va="center",
+              color=INK, zorder=92, transform=tr, **SANS)
+    s.ax.text(0.03, 0.755, f"{o['V'][k]:.2f} J", fontsize=8.6, ha="left", va="center", color=TERRACOTTA, zorder=92,
+              transform=tr, **SANS)
+    s.ax.text(0.03, 0.955, f"step {n_done + 1} of {len(steps)}", fontsize=9.5, ha="left", va="center", color=INK,
+              transform=tr, **SANS)
+    s.ax.text(0.03, 0.91, f"heading of the reference {np.degrees(hd[n_done]):.0f}°", fontsize=9.5, ha="left", va="center",
+              color=INK, transform=tr, **SANS)
+    phase = ("walking straight" if n_done < 4 else "turning: the heading jumps 15° at each touchdown" if n_done < 10
+             else "walking straight again")
+    caption(s, f"{phase}, t = {o['t'][k]:.1f} s (shown 1.1 times faster)", size=9.5)
     return s
 
 
-def ball(s):
-    s.sphere(MS.x_o, MS.r_o, color=PEACH, res=260)
-    s.curve(np.array([[MS.x_o[0], MS.x_o[1], 0.0], MS.x_o - MS.r_o * E3]), color=MUTED, lw=0.6, alpha=1.0,
-            zorder=3, linestyle=DASH)
+def turn():
+    animate(turn_frame, OUT / "ch17-turn.gif", OUT / "ch17-turn-strip.png", n=N_TURN, fps=12, width_px=720,
+            stills=(0.12, 0.42, 0.62, 1.0), strip_px=620, strip_cols=2, hold=1.6, colors=64)
 
 
-# ------------------------------------------------------------ opening picture
-def mission():
-    o = flight("full")
-    j, h = o["n_rel"], HF
-    s = scene_course()
-    carry = m.Carry(MS)
-    hand = np.array([carry.position(t) for t in np.linspace(0, MS.t_carry, 120)])
-    s.curve(hand, color=INK, lw=0.9, alpha=1.0, zorder=14, linestyle=(0, (1, 2.2)))
-    ground_shadow(s, hand)
-    ref = reference_curve(MS.t_start, MS.t_start + MS.t_course)
-    ground_shadow(s, ref)
-    inside = np.linalg.norm(ref - MS.x_o, axis=1) < MS.r_o
-    first, last = np.nonzero(inside)[0][[0, -1]]
-    s.curve(ref[:first + 1], color=INDIGO, lw=1.7, alpha=1.0, zorder=20)
-    ball(s)
-    s.curve(ref[first:last + 1], color=TERRACOTTA, lw=1.3, alpha=1.0, zorder=31, linestyle=DASH)
-    s.curve(ref[last:], color=INDIGO, lw=1.7, alpha=1.0, zorder=32)
-    for w in MS.waypoints[:-1]:
-        s.dot(w, color=INDIGO, size=5.5, zorder=33, hollow=True)
-    s.dot(MS.waypoints[-1], color=INK, size=5.5, zorder=33)
-    # the vehicle: on the pad, at the release, and upright again
-    quadrotor(s, carry.position(0.0), carry.attitude(0.0), arm=0.42, zorder=36)
-    quadrotor(s, o["x"][j], o["R"][j], arm=0.42, zorder=36)
-    k = j + int(round(1.2 / h))
-    quadrotor(s, o["x"][k], o["R"][k], arm=0.42, color=MUTED, lw=1.2, zorder=30)
-    s.arrow(o["x"][j], o["x"][j] + 0.75 * o["R"][j][:, 2], color=TERRACOTTA, lw=1.5, head=0.09, zorder=37)
-    # the package, drawn at its place on the frame (to the scale of the arms)
-    scale = 0.42 / 0.315
-    for idx in (0, j):
-        Rk = carry.attitude(0.0) if idx == 0 else o["R"][j]
-        xk = carry.position(0.0) if idx == 0 else o["x"][j]
-        s.dot(xk + scale * Rk @ MS.r_add, color=TERRACOTTA, size=4.2, zorder=38)
-    # the crosswind
-    for xw in (6.9, 7.8, 8.7):
-        a = np.array([xw, 2.6, 4.1])
-        s.arrow(a, a - 1.1 * E2, color=TEAL, lw=1.2, head=0.08, zorder=16)
-    s.label((7.8, 2.6, 4.1), "crosswind, 3 N", dx=-4, dy=13, size=9.5, color=TEAL, **SANS)
-    s.label(carry.position(0.0), "pad: the filter starts\n140° and 2 m off", dx=2, dy=-25, size=9.5,
-            linespacing=1.15, **SANS)
-    s.label(hand[45], "carried, motors off", dx=52, dy=-9, size=9.5, **SANS)
-    s.label(o["x"][j], "thrown\nupside down", dx=-52, dy=2, size=9.5, color=TERRACOTTA, linespacing=1.0, **SANS)
-    s.label(MS.x_o + MS.r_o * E3, "a ball that is not in the plan", dx=30, dy=11, size=9.5, **SANS)
-    s.label(ref[70], r"reference $x_d(t)$", dx=-4, dy=15, size=10, color=INDIGO, **SANS)
-    s.label(MS.waypoints[-1], "target", dx=20, dy=-9, size=9.5, **SANS)
-    s.label(MS.landmarks[2], "landmark", dx=-30, dy=6, size=9.5, **SANS)
-    s.label(o["x"][j] + scale * o["R"][j] @ MS.r_add, "package", dx=27, dy=-12, size=9, color=TERRACOTTA, **SANS)
-    s.save(OUT / "ch17-mission.svg", pad=0.02)
+# ------------------------------------------------------------------ 5. the skater (animation)
+N_SKATE = 76
 
 
-# ------------------------------------------------------------ the plan
-def plan():
-    hover = m.believed(MS).m * 9.81
-    fig, axes = new_plot(6.8, 2.5, ncols=3)
-    fig.subplots_adjust(left=0.07, right=0.985, bottom=0.2, top=0.86, wspace=0.3)
-    for T, col in ((4.0, TERRACOTTA), (MS.t_course, INDIGO)):
-        ms = replace(MS, t_course=T)
-        pl = m.Plan(ms)
-        ts = np.linspace(ms.t_start, ms.t_start + T, 500)
-        fl = [pl(t)[1] for t in ts]
-        axes[0].plot(ts - ms.t_start, [o["f"] / hover for o in fl], color=col, lw=1.5)
-        axes[1].plot(ts - ms.t_start, np.degrees([np.arccos(o["R"][2, 2]) for o in fl]), color=col, lw=1.5)
-    ts = np.linspace(MS.t_start, MS.t_start + MS.t_course, 600)
-    gap = np.array([np.linalg.norm(PLAN(t)[0][0] - MS.x_o) for t in ts])
-    axes[2].plot(ts - MS.t_start, gap, color=INDIGO, lw=1.5)
-    axes[2].plot((ts - MS.t_start)[gap < MS.r_o], gap[gap < MS.r_o], color=TERRACOTTA, lw=2.2)
-    axes[2].axhline(MS.r_o, color=INK, lw=0.8)
-    axes[2].axhspan(0, MS.r_o, color=PEACH, alpha=0.45, lw=0)
-    axes[2].set_ylim(0, 3.0)
-    axes[2].text(5.9, 0.3, "inside the ball", fontsize=9, ha="right", va="center", color=TERRACOTTA, **SANS)
-    axes[0].axhline(1.0, color=MUTED, lw=0.7, linestyle=DASH)
-    axes[0].set_ylim(0.6, 1.52)
-    axes[1].set_ylim(0, 48)
-    axes[1].text(5.9, 44, "course of 4 s", color=TERRACOTTA, fontsize=9, ha="right", **SANS)
-    axes[1].text(5.9, 25, "course of 6 s", color=INDIGO, fontsize=9, ha="right", **SANS)
-    axes[1].set_yticks([0, 20, 40])
-    axes[1].set_yticklabels(["0°", "20°", "40°"])
-    for ax, title in zip(axes, ("thrust over hover thrust", "tilt", "distance to the center (m)")):
-        ax.set_title(title, fontsize=9.5, loc="left", color=INK, **SANS)
-        ax.set_xlabel("time on the course (s)", fontsize=9, **SANS)
-        ax.set_xlim(0, MS.t_course)
-    save(fig, OUT / "ch17-plan.svg")
+def skater_frame(t):
+    o = run("skater")
+    k = int(round(t * (len(o["t"]) - 1)))
+    xlim, ylim = (-1.5, 2.5), (-0.4, 1.75)
+    s = Scene(width=6.4, height=6.4 * (ylim[1] - ylim[0]) / (xlim[1] - xlim[0]), azim=-60, elev=22, xlim=xlim, ylim=ylim)
+    origin = -0.55 * s.right
+    ground(s, origin[0] - 0.55, origin[0] + 0.55, origin[1] - 0.55, origin[1] + 0.55)
+    RP, slide = o["RP"][k], o["slide"][k]
+    hip, _ = draw_biped(s, origin, 0.9, np.eye(3), RP, np.eye(3), slide)
+    for i in (0, 1):
+        for sign in (1, -1):
+            pts = np.array([hip + sign * o["slide"][j][i] * o["RP"][j][:, i] for j in range(0, k + 1, 10)] + [hip + sign * slide[i] * RP[:, i]])
+            if len(pts) > 1:
+                s.curve(pts, color=TEAL, lw=0.7, alpha=1.0, zorder=20)
+    tip = axis_through_box(s, hip, RP, (0.26, 0.20, 0.32), E3, 0.14 * o["spin"][k], INDIGO, lw=1.6, zorder=75)
+    s.label(tip, r"$\Omega_P$", dx=12, dy=2, color=INDIGO, size=11)
+    x0, wmax = 0.85, 1.25
+    for y, value, full, color, name, text in (
+            (1.38, o["spin"][k], o["spin"][-1], INDIGO, "spin rate of the torso", f"{o['spin'][k]:.2f} rad/s"),
+            (0.82, o["mom"][k], o["mom"][0], TEAL, "angular momentum of the torso", f"{o['mom'][k]:.3f} N·m·s"),
+            (0.26, slide[0], o["slide"][0][0], MUTED, "distance of the masses from the hip", f"{100 * slide[0]:.0f} cm")):
+        s.ax.add_patch(plt.Rectangle((x0, y - 0.06), wmax * value / full, 0.12, fc=color, ec="none", zorder=90))
+        s.ax.plot([x0, x0], [y - 0.11, y + 0.11], color=INK, lw=0.8, zorder=91)
+        s.ax.plot([x0 + wmax, x0 + wmax], [y - 0.11, y + 0.11], color=INK, lw=0.8, zorder=91)
+        s.ax.text(x0, y + 0.19, name, fontsize=8.6, ha="left", va="center", color=INK, **SANS)
+        s.ax.text(x0, y - 0.19, text, fontsize=8.6, ha="left", va="center", color=color, **SANS)
+    tt = o["t"][k]
+    what = "the masses are out" if tt < 0.3 else "forces along the rails pull the masses in" if tt < 0.9 else "the masses are in"
+    caption(s, f"{what}: no torque acts on the torso, t = {tt:.2f} s (4 times slower)", size=9.5, y=ylim[0] + 0.09)
+    return s
 
 
-# ------------------------------------------------------------ adaptation
-def adapt():
-    fig, (ax0, ax1) = new_plot(6.8, 2.8, ncols=2)
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.17, top=0.88, wspace=0.22)
-    for name, col in (("plain", TERRACOTTA), ("l1", INDIGO)):
-        o = flight(name)
-        j = o["n_rel"]
-        ang = np.degrees(np.arccos(np.clip(1 - o["Psi"][j:], -1, 1)))
-        ax0.semilogy(o["t"][j:], np.maximum(ang, 1e-3), color=col, lw=1.2)
-    ax0.set_xlim(MS.t_carry, MS.t_end)
-    ax0.set_ylim(0.02, 400)
-    ax0.set_yticks([0.1, 1, 10, 100])
-    ax0.set_yticklabels(["0.1°", "1°", "10°", "100°"])
-    ax0.text(16.3, 9.0, "plain controller", color=TERRACOTTA, ha="right", fontsize=9.5, **SANS, path_effects=halo())
-    ax0.text(16.3, 0.035, "with adaptation", color=INDIGO, ha="right", fontsize=9.5, **SANS, path_effects=halo())
-    ax0.axvspan(MS.t_start + MS.gust_window[0], MS.t_start + MS.gust_window[1], color=TEAL, alpha=0.1, lw=0)
-    ax0.text(11.5, 180, "crosswind and gust torque", color=TEAL, fontsize=9.5, ha="center", **SANS)
-    ax0.set_title(r"attitude error between $R$ and $R_d$", fontsize=9.5, loc="left", color=INK, **SANS)
-    o = flight("l1")
-    j = o["n_rel"]
-    rho = m.true_params(MS)[1]
-    truth = np.outer(o["f"][j:], np.cross(E3, rho))
-    for i, col in ((0, TEAL), (1, INDIGO)):
-        ax1.plot(o["t"][j:], truth[:, i], color=MUTED, lw=0.9, linestyle=DASH)
-        ax1.plot(o["t"][j:], o["Df"][j:, i], color=col, lw=1.3)
-    ax1.set_xlim(MS.t_carry, MS.t_end)
-    ax1.set_ylim(-1.2, 3.4)
-    ax1.text(16.3, 2.25, "second component", color=INDIGO, ha="right", fontsize=9.5, **SANS, path_effects=halo())
-    ax1.text(16.3, 0.3, "first component", color=TEAL, ha="right", fontsize=9.5, **SANS, path_effects=halo())
-    ax1.text(6.3, 3.05, "dashed: torque of the thrust about the center of mass", color=MUTED, fontsize=8.5, **SANS)
-    ax1.set_title(r"filtered estimate $\Delta_f$ (N·m)", fontsize=9.5, loc="left", color=INK, **SANS)
-    for ax in (ax0, ax1):
+def skater():
+    animate(skater_frame, OUT / "ch17-skater.gif", OUT / "ch17-skater-strip.png", n=N_SKATE, fps=12, width_px=720,
+            stills=(0.0, 1.0), strip_px=900, strip_cols=1, hold=1.6, colors=64)
+
+
+# ------------------------------------------------------------------ 6. the walks as data
+def errors():
+    fig, axes = new_plot(width=6.6, height=5.2, ncols=2, nrows=3, sharex="col")
+    for col, name, title in ((0, "straight", "walking straight"), (1, "turn", "four steps, a turn of 90°, four steps")):
+        o = run(name)
+        t = o["t"]
+        ax = axes[0, col]
+        ax.plot(t, np.degrees(o["a1"]), color=INDIGO, lw=1.0, label="stance leg")
+        ax.plot(t, np.degrees(o["a2"]), color=TEAL, lw=1.0, label="swing leg")
+        ax.plot(t, np.degrees(o["aP"]), color=TERRACOTTA, lw=1.0, label="torso")
+        ax.set_title(title, fontsize=9.5, **SANS)
+        ax.set_ylim(0, 36)
+        ax = axes[1, col]
+        F = o["F"]
+        ax.plot(t, np.linalg.norm(F[:, :2], axis=1) / F[:, 2], color=INDIGO, lw=1.0)
+        ax.axhline(0.6, color=INK, lw=0.8)
+        ax.axhspan(0.6, 0.7, color=PEACH, alpha=0.5, lw=0)
+        ax.set_ylim(0, 0.7)
+        ax = axes[2, col]
+        for i, (color, lab) in enumerate(((TERRACOTTA, "about $e_1$"), (INDIGO, "about $e_2$"), (TEAL, "about $e_3$"))):
+            ax.plot(t, o["tau_1"][:, i], color=color, lw=0.9, label=lab)
         ax.set_xlabel("time (s)", fontsize=9, **SANS)
-    save(fig, OUT / "ch17-adapt.svg")
+        ax.set_ylim(-22, 62)
+    axes[0, 0].set_ylabel("attitude error (degrees)", fontsize=9, **SANS)
+    axes[1, 0].set_ylabel("friction ratio", fontsize=9, **SANS)
+    axes[2, 0].set_ylabel("ankle torque (N·m)", fontsize=9, **SANS)
+    axes[0, 1].legend(frameon=False, prop={"family": "Source Sans 3", "size": 8.5}, ncol=3, loc="upper center",
+                      columnspacing=1.0, handlelength=1.2)
+    axes[2, 1].legend(frameon=False, prop={"family": "Source Sans 3", "size": 8.5}, ncol=3, loc="upper center",
+                      columnspacing=1.0, handlelength=1.2)
+    axes[1, 1].text(0.3, 0.63, "friction ratio 0.6", fontsize=8.5, color=INK, va="center", **SANS)
+    fig.tight_layout()
+    save(fig, OUT / "ch17-errors.svg")
 
 
-# ------------------------------------------------------------ the two wires
-def compose():
-    fig, (ax0, ax1) = new_plot(6.8, 3.0, ncols=2)
-    fig.subplots_adjust(left=0.075, right=0.985, bottom=0.16, top=0.88, wspace=0.24)
-    rows = (("neither", TERRACOTTA, "neither wire"), ("informed", OCHRE, "barrier informed only"),
-            ("told", TEAL, "predictor told only"), ("full", INDIGO, "both wires"))
-    t0, t1 = 9.6, 13.4
-    for name, col, _ in rows:
-        o = flight(name)
-        sel = (o["t"] >= t0) & (o["t"] <= t1)
-        ax0.plot(o["t"][sel], o["H"][sel], color=col, lw=1.5)
-        ax1.semilogy(o["t"][sel], np.maximum(o["Psi_pred"][sel], 1e-9), color=col, lw=1.5)
-    ax0.axhline(0.0, color=INK, lw=0.8)
-    ax0.axhspan(-0.7, 0.0, color=PEACH, alpha=0.45, lw=0)
-    ax0.set_ylim(-0.62, 1.6)
-    ax0.set_xlim(t0, t1)
-    ax1.set_xlim(t0, t1)
-    ax1.set_ylim(1e-10, 3)
-    ax1.set_yticks([1e-6, 1e-4, 1e-2, 1])
-    for y, (name, col, text) in zip((1.0e-8, 6e-8, 3.6e-7, 2.2e-6)[::-1], rows):
-        ax1.text(13.3, y / 40, text, color=col, fontsize=9.5, ha="right", **SANS, path_effects=halo())
-    ax0.text(9.7, -0.52, "outside the safe set", color=TERRACOTTA, fontsize=9, **SANS)
-    ax0.set_title(r"barrier function $H$", fontsize=9.5, loc="left", color=INK, **SANS)
-    ax1.set_title(r"prediction error $\tilde\Psi$", fontsize=9.5, loc="left", color=INK, **SANS)
-    for ax in (ax0, ax1):
-        ax.set_xlabel("time (s)", fontsize=9, **SANS)
-    save(fig, OUT / "ch17-compose.svg")
+def gait_figure():
+    fig, ax = new_plot(width=5.2, height=2.8)
+    n = np.arange(1, 9)
+    for name, color, marker, lab in (("straight", INDIGO, "o", "thesis law, heading 0°"),
+                                     ("straight90", TERRACOTTA, "s", "thesis law, heading 90°"),
+                                     ("book", TEAL, "^", "scalar gains, heading 0°"),
+                                     ("book90", TEAL, "v", "scalar gains, heading 90°")):
+        L = [st["step_length"] for st in run(name)["steps"]][:8]
+        ax.plot(n, np.array(L) * 100, marker + "-", color=color, ms=4.5, lw=1.1, label=lab,
+                mfc="none" if name == "book90" else color)
+    ax.axhline(200 * GAIT.l_0 * np.sin(GAIT.theta_s), color=GHOST, lw=0.9, linestyle=DASH)
+    ax.text(8.1, 200 * GAIT.l_0 * np.sin(GAIT.theta_s) + 0.12, "reference", fontsize=8.5, color=MUTED, ha="right", va="bottom", **SANS)
+    ax.set_xlabel("step", fontsize=9, **SANS)
+    ax.set_ylabel("step length (cm)", fontsize=9, **SANS)
+    ax.legend(frameon=False, prop={"family": "Source Sans 3", "size": 8.5}, loc="center right")
+    fig.tight_layout()
+    save(fig, OUT / "ch17-gait.svg")
 
 
-# ------------------------------------------------------------ animation: the estimate converges
-def estimate_frame(u):
-    o = flight("full")
-    h = HF
-    t = 6.4 * u
-    k = int(round(t / h))
-    s = Scene(width=5.6, height=5.6 * 4.1 / 4.2, azim=-62, elev=18, xlim=(-2.75, 1.45), ylim=(-0.95, 3.15))
-    lm = MS.landmarks[0]
-    s.curve(np.array([[lm[0], lm[1], 0.0], lm]), color=INK, lw=0.6, alpha=1.0, zorder=4)
-    s.dot(np.array([-1.0, -3.0, 0.0]), color=INK, size=5, zorder=12)
-    s.label(np.array([-1.0, -3.0, 0.0]), "landmark", dx=0, dy=-11, size=9, **SANS)
-    # the truth: dashed gray, like a reference
-    s.curve(o["x"][:k + 1], color=MUTED, lw=0.9, alpha=1.0, zorder=14, linestyle=DASH)
-    quadrotor(s, o["x"][k], o["R"][k], arm=0.4, color=MUTED, lw=1.4, dashed=True, zorder=20)
-    s.dot(o["x"][k], color=MUTED, size=4.5, zorder=21, hollow=True)
-    # the estimate: solid indigo
-    k0 = max(0, k - int(round(0.8 / h)))
-    s.curve(o["xhat"][k0:k + 1], color=INDIGO, lw=1.3, alpha=1.0, zorder=24)
-    quadrotor(s, o["xhat"][k], o["Rhat"][k], arm=0.4, color=INDIGO, lw=1.7, zorder=30)
-    s.dot(o["xhat"][k], color=INDIGO, size=4.5, zorder=31)
-    s.text2d(-2.65, 2.98, "truth (dashed)", fontsize=10, color=MUTED, ha="left", **SANS)
-    s.text2d(-2.65, 2.76, "estimate", fontsize=10, color=INDIGO, ha="left", **SANS)
-    s.text2d(1.35, 2.98, f"t = {t:3.1f} s, real speed", fontsize=10, ha="right", **SANS)
-    s.text2d(-2.65, 2.4, f"attitude error {np.degrees(o['att_err'][k]):5.1f}°", fontsize=10, ha="left", **SANS)
-    s.text2d(-2.65, 2.18, f"position error {o['pos_err'][k]:4.2f} m", fontsize=10, ha="left", **SANS)
-    if t < 0.25:
-        msg = "the estimate starts level at the origin, 140° and 2 m wrong"
-    elif t < 1.6:
-        msg = "IMU and landmark readings pull it onto the vehicle"
-    elif t < MS.t_carry - MS.t_flip:
-        msg = "carried by hand: the filter needs no model of the vehicle"
-    elif t < MS.t_carry:
-        msg = "the throw: the estimate flips with the vehicle"
-    else:
-        msg = "released upside down, with an estimate good to 0.1°"
-    caption(s, msg, y=-0.8)
-    return s
-
-
-def estimate():
-    animate(estimate_frame, OUT / "ch17-estimate.gif", OUT / "ch17-estimate-strip.png", n=96, fps=15,
-            width_px=560, stills=(0.0, 0.05, 0.5, 0.97), strip_px=560, strip_cols=2, colors=64)
-
-
-# ------------------------------------------------------------ animation: the flight
-def flight_frame(u):
-    o = flight("full")
-    h, j = HF, o["n_rel"]
-    t = MS.t_carry + (MS.t_end - MS.t_carry) * u
-    k = min(int(round(t / h)), len(o["t"]) - 1)
-    s = scene_course(width=7.0)
-    ref = reference_curve(MS.t_start, MS.t_start + MS.t_course, 300)
-    s.curve(ref, color=MUTED, lw=0.9, alpha=1.0, zorder=10, linestyle=DASH)
-    ball(s)
-    ring = MS.x_o + np.sqrt(MS.beta) * MS.r_o * np.array(
-        [np.cos(a) * s.right + np.sin(a) * s.up for a in np.linspace(0, 2 * np.pi, 90)])
-    s.curve(ring, color=MUTED, lw=0.7, alpha=1.0, zorder=31, linestyle=(0, (1, 2)))
-    behind = np.linalg.norm(ref - MS.x_o, axis=1) < MS.r_o
-    s.curve(ref[behind], color=TERRACOTTA, lw=1.0, alpha=1.0, zorder=32, linestyle=DASH)
-    s.dot(MS.waypoints[-1], color=INK, size=5, zorder=33)
-    s.label(MS.waypoints[-1], "target", dx=20, dy=-9, size=9.5, **SANS)
-    s.curve(o["x"][j:k + 1], color=INDIGO, lw=1.7, alpha=1.0, zorder=34)
-    ground_shadow(s, o["x"][j:k + 1])
-    s.dot(o["xd"][k], color=MUTED, size=5, zorder=35, hollow=True)
-    quadrotor(s, o["x"][k], o["R"][k], arm=0.42, zorder=40)
-    s.arrow(o["x"][k], o["x"][k] + 0.012 * o["f"][k] * o["R"][k][:, 2], color=INDIGO, lw=1.3, head=0.08, zorder=41)
-    s.text2d(-2.8, 4.95, f"t = {t:4.1f} s", fontsize=10, ha="left", **SANS)
-    s.text2d(-2.8, 4.6, "shown at 1.2 times real speed", fontsize=8.5, ha="left", color=MUTED, **SANS)
-    hk = o["H"][k]
-    s.text2d(10.6, 4.95, f"barrier function H = {hk:5.2f}" if hk < 9.99 else "barrier function H > 10",
-             fontsize=10, ha="right", color=INK, **SANS)
-    s.text2d(10.6, 4.6, f"distance from the reference {o['e_x'][k]:4.2f} m", fontsize=10, ha="right", **SANS)
-    tr = t - MS.t_carry
-    act = o["t"][(o["active"] > 1e-6) & (o["t"] > MS.t_start)]
-    T_ON, T_OFF = float(act[0]), float(act[-1])
-    if tr < 0.22:
-        msg, col = "thrown upside down: thrust off, turning", TERRACOTTA
-    elif tr < 0.9:
-        msg, col = "upright after half a second", INDIGO
-    elif t < MS.t_start:
-        msg, col = "joining the reference, which waits at the first waypoint", INDIGO
-    elif t < T_ON:
-        msg, col = "on the course: the cascade with flat feedforward", INDIGO
-    elif t < T_OFF:
-        msg, col = "the safety filter bends the flight around the ball", TERRACOTTA
-    elif t < T_OFF + 1.6:
-        msg, col = "back to the reference, in a crosswind of 3 N", INDIGO
-    elif t < MS.t_start + MS.t_course:
-        msg, col = "last leg, heading still turning", INDIGO
-    else:
-        msg, col = "hover at the target, 1 cm off", INDIGO
-    caption(s, msg, color=col, y=-0.93)
-    return s
-
-
-def flight_anim():
-    animate(flight_frame, OUT / "ch17-flight.gif", OUT / "ch17-flight-strip.png", n=120, fps=12,
-            width_px=700, stills=(0.012, 0.19, 0.43, 1.0), strip_px=900, strip_cols=2, colors=48)
+# ------------------------------------------------------------------ 7. Cassie, a schematic
+def cassie_figure():
+    cas = robots.get("cassie")
+    p = cas.params
+    s = Scene(width=5.6, height=4.0, azim=-62, elev=14)
+    x = np.array([0.0, 0.0, 0.95])
+    R = np.eye(3)
+    R_r, R_l = bw.Rx(np.pi - 0.07) @ bw.Ry(0.1), bw.Rx(np.pi + 0.07) @ bw.Ry(-0.1)      # leg axes point down from the hips
+    ground(s, -0.55, 0.55, -0.55, 0.55)
+    wide = 1.6                                   # the hips are drawn wider apart than they are
+    for side, R_leg, l, name in ((-1.0, R_r, 0.97, "r"), (1.0, R_l, 0.96, "l")):
+        hipj = x + side * wide * p.d * R @ E2
+        knee, footp = hipj + 0.5 * l * R_leg @ E3, hipj + l * R_leg @ E3
+        box(s, knee, R_leg, (0.06, 0.06, l), LEG_FACES, zorder=30 if side < 0 else 24, lw=0.7)
+        s.dot(hipj, color=INK, size=4.0, zorder=60)
+        s.dot(knee, color=INK, size=3.4, zorder=61)
+        s.frame(knee, R_leg, length=0.22, colors=TRIAD, lw=1.0, head=0.06, zorder=62)
+        s.label(knee, rf"$R_{name}$", dx=22 * side, dy=-16, color=INK)
+        s.label(0.5 * (knee + footp), rf"$l_{name}$", dx=15 * side, dy=-4, color=INK)
+        box(s, footp - 0.03 * E3, np.eye(3), (0.26, 0.12, 0.05), {k: PERIWINKLE for k in FACES}, zorder=20 if side > 0 else 34, lw=0.7)
+    dims = (0.2, 2 * wide * p.d, 0.24)
+    box(s, x, R, dims, FACES, zorder=44)
+    for i in range(3):
+        if R[:, i] @ s.view > 0:
+            axis_through_box(s, x, R, dims, R[:, i], 0.42, TRIAD[i], lw=1.2, head=0.07, zorder=50)
+    s.label(x + 0.42 * E3, r"$(x,\ R)$", dx=0, dy=11, color=INK)
+    s.label(x + 0.62 * E3, "pelvis", dx=0, dy=10, size=9, **SANS)
+    s.label(np.array([0.0, -wide * p.d, 0.0]), "Hovershoes", dx=-40, dy=-12, size=9, color=MUTED, **SANS)
+    s.label(np.array([0.55, -0.55, 0.0]), "a schematic: not simulated in this book", dx=0, dy=-16, size=9, color=MUTED, **SANS)
+    s.save(OUT / "ch17-cassie.svg", pad=0.3)
 
 
 if __name__ == "__main__":
-    which = sys.argv[1:] or ["mission", "plan", "adapt", "compose", "estimate", "flight_anim"]
+    which = sys.argv[1:] or ["opening", "deadline", "impact", "turn", "skater", "errors", "gait", "cassie"]
+    table = dict(opening=opening, deadline=deadline, impact=impact_figure, turn=turn, skater=skater, errors=errors,
+                 gait=gait_figure, cassie=cassie_figure)
     for name in which:
-        globals()[name]()
+        table[name]()

@@ -116,7 +116,7 @@ class QuadrotorLoad(Robot):
 
         This controller takes a fixed target only, with no feedforward. For a
         moving reference of the load, the feedforward would come from the flat
-        map thm10-load. The library does not include such a controller.
+        map thm9-load. The library does not include such a controller.
         """
         p, k = params or self.params, gains or self.Gains()
         q, omega, R, Omega = state.q, state.omega, state.R, state.Omega

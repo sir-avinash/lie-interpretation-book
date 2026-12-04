@@ -130,7 +130,7 @@ $$
 $$
 :::
 
-For the pendulum, [](#eq7-ltv-rank) can be done on paper. $\Gamma_0$ has the block $q_d^\wedge$ in its lower half, and $\Gamma_1 = \dot B - AB$ has $-q_d^\wedge$ in its upper half. Each has rank 2, in different rows, so the rank is 4 at every point of every reference. The linearized pendulum is controllable along all of its trajectories, a result due to Wu and Sreenath. The same constraint subspace returns in estimation, where the covariance of a filter on the sphere must lie in it ([](#thought14-flat)). Mind the minus sign in $\Gamma_{k+1}$. With a plus the test can pass on a system that is not controllable ([](#exr7-sign)).
+For the pendulum, [](#eq7-ltv-rank) can be done on paper. $\Gamma_0$ has the block $q_d^\wedge$ in its lower half, and $\Gamma_1 = \dot B - AB$ has $-q_d^\wedge$ in its upper half. Each has rank 2, in different rows, so the rank is 4 at every point of every reference. The linearized pendulum is controllable along all of its trajectories, a result due to Wu and Sreenath. The same constraint subspace returns in estimation, where the covariance of a filter on the sphere must lie in it ([](#thought12-flat)). Mind the minus sign in $\Gamma_{k+1}$. With a plus the test can pass on a system that is not controllable ([](#exr7-sign)).
 
 ::: {.example #ex7-upright name="LQR for the upright pendulum"}
 At $q_d = e_3$ the tangent plane is spanned by $e_1, e_2$, so $Z$ selects the first two components of $\xi$ and of $\delta\omega$. The reduced system is two copies of an inverted pendulum,
@@ -305,7 +305,7 @@ $$
 
 On $\SO(3)$ the operator $\ad_\Omega$ is $\Omega^\wedge$, and [](#eq7-lie) is the first row of [](#eq7-so3-lin) with $\chi$ in place of $\eta$. The two are the same vector to first order. On $\SE(3)$ the operator is a $6\times 6$ matrix built from the reference twist, and it couples position and attitude errors correctly.
 
-This form matters beyond LQR. Given the reference, [](#eq7-lie) is linear in the unknowns $(\chi, \zeta)$, and so is the linearized momentum equation. Discretize over a horizon, add a quadratic cost in $\chi$ and linear bounds on the inputs, and the tracking problem is a quadratic program: convex, with fast reliable solvers. The same problem posed in $R$ and $\Omega$ is not convex. Teng et al. (2022) show that the logarithm error keeps its convergence rate out to large angles: the right-hand panel of [](#fig7-large) again. Jang, Teng and Ghaffari (2023) build the convex predictive controller on $\SE(3)$ for marine vehicles. [](#sec13-qp) writes that quadratic program out and flies it against a torque bound, and [](#thm13-se3) gives the model on $\SE(3)$.
+This form matters beyond LQR. Given the reference, [](#eq7-lie) is linear in the unknowns $(\chi, \zeta)$, and so is the linearized momentum equation. Discretize over a horizon, add a quadratic cost in $\chi$ and linear bounds on the inputs, and the tracking problem is a quadratic program: convex, with fast reliable solvers. The same problem posed in $R$ and $\Omega$ is not convex. Teng et al. (2022) show that the logarithm error keeps its convergence rate out to large angles: the right-hand panel of [](#fig7-large) again. Jang, Teng and Ghaffari (2023) build the convex predictive controller on $\SE(3)$ for marine vehicles. [](#sec11-qp) writes that quadratic program out and flies it against a torque bound, and [](#thm11-se3) gives the model on $\SE(3)$.
 
 ## Exercises {#sec7-exercises .unnumbered}
 

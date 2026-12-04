@@ -1,25 +1,25 @@
 """Walking for the Reaction Mass Biped: impact map, motion primitive, tracking laws, hybrid loop.
 
-The stance dynamics live in `reaction_mass_biped.py` (eq20-stance). This module adds
-what Chapter 20 needs to make the biped walk, each piece with the label it implements:
+The stance dynamics live in `reaction_mass_biped.py` (eq17-stance). This module adds
+what Chapter 17 needs to make the biped walk, each piece with the label it implements:
 
-* the impact map of a swing foot that lands and sticks (sec20-impact): `impact`,
-  closed form eq20-impact, the linear system eq20-kkt it solves (`impact_matrices`,
-  `impact_kkt`) and the exchange of the legs eq20-relabel (`relabel`);
+* the impact map of a swing foot that lands and sticks (sec17-impact): `impact`,
+  closed form eq17-impact, the linear system eq17-kkt it solves (`impact_matrices`,
+  `impact_kkt`) and the exchange of the legs eq17-relabel (`relabel`);
 * the floating-base model behind the impact, built mass by mass: `particles`,
   `angular_momentum_about`, `kinetic_floating`, and its geomech Lagrangian
   `floating_lagrangian`;
-* the motion primitive eq20-primitive (`Gait`, `primitive`, `primitive_state`);
-* two tracking laws: the thesis's, with the weighted error eq20-right and the
-  torque eq20-law (`thesis_law`, `ThesisGains`, its Lyapunov function `thesis_V`),
+* the motion primitive eq17-primitive (`Gait`, `primitive`, `primitive_state`);
+* two tracking laws: the thesis's, with the weighted error eq17-right and the
+  torque eq17-law (`thesis_law`, `ThesisGains`, its Lyapunov function `thesis_V`),
   and the attitude law eq6-law on each factor with the -(1/2) J_dot e_Omega term
   (`book_law`, `BookGains`, `book_V0`). Both are reached through
   `ReactionMassBiped.tracking_controller`;
 * the linearization of the stance dynamics along the variations (sec7-variation),
   reached through `ReactionMassBiped.linearize`;
-* the hybrid walking loop of sec20-walk (`walk`);
+* the hybrid walking loop of sec17-walk (`walk`);
 * the explicit update of the thesis (its eqs. 5.36 to 5.40), kept only for
-  comparison: Chapter 20 shows that its energy drifts in proportion to h
+  comparison: Chapter 17 shows that its energy drifts in proportion to h
   (`explicit_update`). Simulate with `ReactionMassBiped.step` instead.
 
 Conventions. A desired state is a dict `d` with the keys of the stance state and
@@ -29,8 +29,8 @@ point from foot to hip, so the swing foot is at x_P - l_0 R2 e3. `params` may be
 omitted everywhere: the default `ReactionMassBiped().params` is used.
 
 What is not here: the floating base in flight (a foot always sticks), friction
-cones (check the impulse and the ground force yourself, warn20-impact), and an
-implicit integrator for the variable inertias (sec12-biped).
+cones (check the impulse and the ground force yourself, warn17-impact), and an
+implicit integrator for the variable inertias (sec10-biped).
 
 Only NumPy is needed. geomech is imported inside `floating_lagrangian()`.
 """
@@ -69,7 +69,7 @@ def Rz(a):
 
 
 # =====================================================================
-# 1. The impact map and the floating-base model (sec20-impact)
+# 1. The impact map and the floating-base model (sec17-impact)
 # =====================================================================
 def hip_velocity(l, l_dot, R1, Omega1):
     """Velocity v_P of the hip x_P = l R1 e3 in stance."""
@@ -88,7 +88,7 @@ def swing_foot_velocity(state, l_0):
 
 
 def impact(state, l_0, p=None):
-    """The swing foot lands and sticks: eq20-impact, then eq20-relabel.
+    """The swing foot lands and sticks: eq17-impact, then eq17-relabel.
 
     Returns (new stance state, impulse p_c on the foot, step vector). Only the swing
     leg and the hip velocity change:
@@ -108,7 +108,7 @@ def impact(state, l_0, p=None):
 
 
 def impact_matrices(R2, slide, l_0, p=None):
-    """M_f and C_c of eq20-kkt for the floating-base model, in the velocity order
+    """M_f and C_c of eq17-kkt for the floating-base model, in the velocity order
     (Omega1, OmegaP, slide_dot, Omega2, v_P): M_f (v+ - v-) = C_c^T p_c, C_c v+ = 0.
     M_f is the mass matrix (kinetic energy v . M_f v / 2) and C_c the contact constraint
     matrix: C_c v is the velocity of the swing foot."""
@@ -126,7 +126,7 @@ def impact_matrices(R2, slide, l_0, p=None):
 
 
 def impact_kkt(state, l_0, p=None):
-    """The impact solved as the 18 x 18 linear system eq20-kkt (thesis eq. 5.20 with the
+    """The impact solved as the 18 x 18 linear system eq17-kkt (thesis eq. 5.20 with the
     right side +M_f v-, as the relation above it requires).
 
     Returns (v-, v+, p_c, M_f, C_c), velocities in the order of `impact_matrices`."""
@@ -140,7 +140,7 @@ def impact_kkt(state, l_0, p=None):
 
 
 def relabel(v):
-    """eq20-relabel on a floating-base velocity: trade the names of the legs."""
+    """eq17-relabel on a floating-base velocity: trade the names of the legs."""
     return np.concatenate([v[9:12], v[3:9], v[0:3], v[12:15]])
 
 
@@ -199,7 +199,7 @@ def floating_lagrangian():
 
 
 # =====================================================================
-# 2. The motion primitive eq20-primitive (thesis eqs. 5.41 and 5.42)
+# 2. The motion primitive eq17-primitive (thesis eqs. 5.41 and 5.42)
 # =====================================================================
 @dataclass
 class Gait:
@@ -214,7 +214,7 @@ class Gait:
 
 
 def primitive(t, psi, gait):
-    """eq20-primitive: desired stance state and accelerations, a dict, at time t of a
+    """eq17-primitive: desired stance state and accelerations, a dict, at time t of a
     step with heading psi."""
     w = np.pi / gait.t_s
     th_s = gait.theta_s
@@ -243,7 +243,7 @@ def primitive_state(t, psi, gait):
 
 
 # =====================================================================
-# 3. Two tracking laws (eq20-right, eq20-law; eq6-law per factor)
+# 3. Two tracking laws (eq17-right, eq17-law; eq6-law per factor)
 # =====================================================================
 @dataclass
 class ThesisGains:
@@ -261,7 +261,7 @@ class ThesisGains:
 
     @property
     def D(self):
-        """The weights d_i of eq20-right."""
+        """The weights d_i of eq17-right."""
         return np.array([1.2, 1.5, 1.8]) / self.eps**2
 
     @property
@@ -279,12 +279,12 @@ class ThesisGains:
 
 
 def Psi_right(R, Rd, D):
-    """tr(D (I - R Rd^T)): the weighted error function of eq20-right."""
+    """tr(D (I - R Rd^T)): the weighted error function of eq17-right."""
     return float(np.sum(D * (1.0 - np.diag(R @ Rd.T))))
 
 
 def e_right(R, Rd, D):
-    """The error e of eq20-right, the slope of Psi_right under delta R = R hat(eta):
+    """The error e of eq17-right, the slope of Psi_right under delta R = R hat(eta):
     sum_i d_i (R^T e_i) x (Rd^T e_i)."""
     return sum(D[i] * np.cross(R[i, :], Rd[i, :]) for i in range(3))
 
@@ -304,7 +304,7 @@ def _stack(n_1, n_P, n_2, state):
 
 
 def thesis_law(state, d, gains=ThesisGains(), p=None):
-    """The thesis's law, eq20-law with the error eq20-right on each body: thesis
+    """The thesis's law, eq17-law with the error eq17-right on each body: thesis
     eqs. (5.61) to (5.65) with Phi the identity, gravity along -e3.
     Returns u = (f, tau_1, tau_P, tau_2, f_s)."""
     p = _params(p)
@@ -482,7 +482,7 @@ def linearize_stance(state, u, p=None, d=1e-6):
 
 
 def error_state(state, d):
-    """The error state of sec13-error on the product: logarithm errors and velocity deviations,
+    """The error state of sec11-error on the product: logarithm errors and velocity deviations,
     in the order of the linear state."""
     return np.concatenate([[state.l - d["l"]], state.slide - d["slide"],
                            log_so3(d["R1"].T @ state.R1), log_so3(d["RP"].T @ state.RP),
@@ -492,7 +492,7 @@ def error_state(state, d):
 
 
 # =====================================================================
-# 5. The hybrid walking loop (sec20-walk)
+# 5. The hybrid walking loop (sec17-walk)
 # =====================================================================
 def hip_acceleration(state, acc):
     """Second derivative of x_P = l R1 e3 from the stance accelerations."""
@@ -509,9 +509,9 @@ def attitude_angle(R, Rd):
 
 def walk(headings, gait=Gait(), law=thesis_law, gains=None, h=1e-3, state0=None, rolls=None,
          max_step_time=3.0, p=None, record=5):
-    """Walk len(headings) steps, sec20-walk. Step i tracks the primitive with heading
+    """Walk len(headings) steps, sec17-walk. Step i tracks the primitive with heading
     headings[i]; it ends when the swing foot comes down to the ground, where the impact
-    map eq20-impact is applied.
+    map eq17-impact is applied.
 
     law is thesis_law or book_law, gains defaults to the matching gains. The controller
     is sampled every h and held, and the stance dynamics are advanced with
@@ -603,7 +603,7 @@ def explicit_update(state, u, h, p=None):
     (eqs. 5.36 to 5.40), in the book's convention and with the sign of the centrifugal
     term on the slides corrected. Inputs are held.
 
-    Chapter 20 (sec20-recipe) shows that its energy error grows in proportion to h,
+    Chapter 17 (sec17-recipe) shows that its energy error grows in proportion to h,
     where ReactionMassBiped.step keeps it below 1e-9 J at h = 1 ms. Kept to reproduce that
     comparison; simulate with ReactionMassBiped.step."""
     p = _params(p)

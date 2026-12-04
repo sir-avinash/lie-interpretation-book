@@ -9,7 +9,7 @@
 # (^\top, \mathrm{SO}(3), \mathbb{R}, \operatorname{tr}).
 
 # ---------------------------------------------------------------------------
-# Running list of decisions for Chapters 10, 12, 14, 16 and the robot library.
+# Running list of decisions for Chapters 9, 10, 12, 13 and the robot library.
 # Each is stated in chapters/appA_notation.md and, where a pattern can catch
 # its variants, enforced by a rule at the end of this file.
 #
@@ -47,7 +47,7 @@
 #  citations     (Author et al., 2026) with a comma. Hairer-Lubich-Wanner cited by
 #                chapter (ch. IX), not by theorem number. Kotaru and Sreenath's S^2
 #                filter cited without a venue (ECC 2019 is not confirmed).
-#  \ell          only as the subscript of E_\ell; no \Sigma_\ell (eq14-left-right says it in words).
+#  \ell          only as the subscript of E_\ell; no \Sigma_\ell (eq12-left-right says it in words).
 #  payload       a rigid body carried by several quadrotors; a point mass is a
 #                cable-suspended load.
 #  figures       the TRUE quantity beside an estimate is drawn like a reference
@@ -56,25 +56,25 @@
 #                its stance dynamics involve 13 (the swing-leg length drops out).
 #  scope         check_terms also scans case_studies/**/*.py and case_studies/README.md.
 #
-# Decisions for the case studies, Chapters 17 to 20 (tblA-cases and the
+# Decisions for the case studies, Chapters 14 to 17 (tblA-cases and the
 # paragraph "Case studies" of the conventions in the appendix).
 #
 #  rho           \rho is the body-frame vector from a reference point of a body to its
-#                center of mass (pivot in eq4-pendulum, thrust point in Chapter 17).
+#                center of mass (pivot in eq4-pendulum, thrust point in Chapter 14).
 #                \rho_i is the attachment point of cable i in the payload frame
 #                (library name r[i]); r with a subscript stays a radius (r_o, r_min).
-#  override      \delta\tau = \tau - \tau_d (eq17-dtau) is the override of a safety filter
+#  override      \delta\tau = \tau - \tau_d (eq14-dtau) is the override of a safety filter
 #                and of the limits: the deviation of tblA-mpc from the torque the tracker
 #                proposes. "Tell the predictor" (add the override to the predictor's input)
 #                and "inform the barrier" (add \Delta_f to the barrier's model) are kept
-#                as the names of the two wires of sec17-safety.
-#  believed      m_{L,0} like J_0. Scripts of Chapter 17: rho, r_add, m_add, F_e, tau_e (tblA-code).
+#                as the names of the two wires of sec14-safety.
+#  believed      m_{L,0} like J_0. Scripts of Chapter 14: rho, r_add, m_add, F_e, tau_e (tblA-code).
 #  Delta         generalized: one vector that enters where the input enters. A torque in
-#                the body frame in eq8-lumped, a force in the world frame in eq18-lumped.
+#                the body frame in eq8-lumped, a force in the world frame in eq15-lumped.
 #                Its predictor: v_p, \omega_p, \tilde e_v, \tilde e_\omega, \tilde k_v, \tilde k_\omega.
 #  forces        F_e external force on a quadrotor. F_d also the thrust vector a cascade asks
-#                for, or that of a reference. F alone in Chapter 18 is the thrust vector only:
-#                the force on the bob in eq18-pendulum is written out. c in eq18-linear is local.
+#                for, or that of a reference. F alone in Chapter 15 is the thrust vector only:
+#                the force on the bob in eq15-pendulum is written out. c in eq15-linear is local.
 #  limits        f_max, \tau_max, T_min: stated once per case study and flagged
 #                "our assumption" (r_min is the value of sec8-quad). T_min has one definition (smallest tension a cable must keep).
 #  team          index i for vehicle i and its cable; (F_L, \tau_L) the wrench, G_L the grasp
@@ -85,10 +85,10 @@
 #                (code slide; a local meaning of r), l_0 nominal leg length, x_P, v_P hip,
 #                t_s, \theta_s step, f_s slide forces, k_l, k_{\dot l}, k_r, k_{\dot r}.
 #  impact        M_f mass matrix of the floating base (not D: D is the weight of the attitude
-#                error function, and Chapter 20 uses both) and C_c contact constraint matrix
-#                (not A: A is the matrix of a linearization; A_c is taken by Chapter 13).
+#                error function, and Chapter 17 uses both) and C_c contact constraint matrix
+#                (not A: A is the matrix of a linearization; A_c is taken by Chapter 11).
 #                M_f (v+ - v-) = C_c^T p_c, C_c v+ = 0. p_c impulse; x_c is the foot in
-#                contact, as in Chapter 14. Superscripts - and + : before and after an
+#                contact, as in Chapter 12. Superscripts - and + : before and after an
 #                instantaneous event. Code: M_f, C_c in biped_walking.impact_matrices.
 #  words         mission; ablation table ("Everything on" first, "one block changed at a
 #                time"); flat feedforward and closed-loop feedforward; safety filter for every
@@ -102,9 +102,9 @@
 #                geomech prints the linearized rows with the inertia positive (M_lin = -M of
 #                eq5-standard), so M_lin s_dot - A_lin s - B_lin du = -\delta E_\xi.
 #                Confirmed numerically for the load and for teams of 2, 3 and 4 (the coefficient
-#                fitted in the first draft of Chapter 19 equals -q . E_\xi to 3e-9; q . E_\xi
+#                fitted in the first draft of Chapter 16 equals -q . E_\xi to 3e-9; q . E_\xi
 #                is zero for the lone pendulum and at states at rest).
-#                Stated in sec18-linear, used in sec19-lqr, noted in sec5 (after linearize).
+#                Stated in sec15-linear, used in sec16-lqr, noted in sec5 (after linearize).
 #  runtimes      no chapter quotes a wall-clock time as a fact.
 # ---------------------------------------------------------------------------
 
@@ -682,7 +682,7 @@ allow = ["slot 'q' must"]
 code = true
 
 # ---------------------------------------------------------------------------
-# Chapters 6, 8 and 13: tracking, adaptation, safety, optimization.
+# Chapters 6, 8 and 11: tracking, adaptation, safety, optimization.
 # One letter, one meaning. See the tables of Appendix A.
 
 [[rule]]
@@ -844,7 +844,7 @@ use = 'ink, indigo, terracotta and teal: a figure has at most three colored role
 where = ['figures']
 
 # ---------------------------------------------------------------------------
-# Chapters 10, 12, 14, 16 and the robot library: flatness, discrete mechanics,
+# Chapters 9, 10, 12, 13 and the robot library: flatness, discrete mechanics,
 # estimation. See the list of decisions at the top of this file.
 
 [[rule]]
@@ -992,7 +992,7 @@ where = ['chapters']
 math = false
 
 # ---------------------------------------------------------------------------
-# Chapters 17 to 20: the case studies. See the decisions at the top of this file.
+# Chapters 14 to 17: the case studies. See the decisions at the top of this file.
 
 [[rule]]
 pattern = '\\bar\{?T\b|\bT_bar\b|\bTbar\b'

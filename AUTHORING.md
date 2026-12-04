@@ -83,7 +83,7 @@ Rules that keep the build green:
 - Math is KaTeX. A LaTeX error fails the build. Use `\begin{bmatrix}`, `\begin{aligned}`, `\tfrac`, `\operatorname`. One `\label` per display.
 - Shared macros are in `book.toml`: `\R`, `\SO`, `\so`, `\SE`, `\se`, `\T` (transpose, as in `R\T`), `\tr`, `\quat`, `\Ad`, `\ad`, `\dd`, `\ddt`.
 
-Chapter ids: `ch-why` (1), `ch-manifolds` (2), `ch-variations` (3), `ch-dynamics` (4), `ch-symbolic` (5), `ch-tracking` (6), `ch-linearization` (7), `ch-robust` (8), `ch-flatness` (10), `ch-integrators` (12), `ch-mpc` (13), `ch-filtering` (14), `ch-cases` (16), `ch-case-quadrotor` (17), `ch-case-load` (18), `ch-case-transport` (19), `ch-case-legged` (20), `app-notation` (Appendix A). Labels in the appendix use the prefix `A` (`secA-`, `tblA-`).
+Chapter ids: `ch-why` (1), `ch-manifolds` (2), `ch-variations` (3), `ch-dynamics` (4), `ch-symbolic` (5), `ch-tracking` (6), `ch-linearization` (7), `ch-robust` (8), `ch-flatness` (9), `ch-integrators` (10), `ch-mpc` (11), `ch-filtering` (12), `ch-cases` (13), `ch-case-quadrotor` (14), `ch-case-load` (15), `ch-case-transport` (16), `ch-case-legged` (17), `app-notation` (Appendix A). Labels in the appendix use the prefix `A` (`secA-`, `tblA-`).
 
 ## Notation and terminology
 

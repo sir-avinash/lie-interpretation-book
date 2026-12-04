@@ -23,7 +23,7 @@ and `linearize(...)` (Chapter 7). `params` may be omitted everywhere: the robot
 then uses its own `robot.params`.
 
 The Reaction Mass Biped also walks: `robots.biped_walking` holds its impact map,
-motion primitive, tracking laws, linearization and hybrid walking loop (Chapter 20).
+motion primitive, tracking laws, linearization and hybrid walking loop (Chapter 17).
 
 Conventions (Appendix A): world frame with e3 up, gravity along -e3;
 R_dot = R hat(Omega) with Omega in the body frame; q_dot = omega x q with omega

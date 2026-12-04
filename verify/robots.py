@@ -13,7 +13,7 @@ For every robot of the library:
      conserve energy to fourth order in the step, and conserve the momenta
      that the model conserves;
   5. the sized models are checked for several sizes.
-The listings of chapters/ch16_case_studies.md are the blocks marked
+The listings of chapters/ch13_case_studies.md are the blocks marked
 "# --- listing" below.
 """
 import ast
@@ -824,7 +824,7 @@ ck.record("rollout_order", {"held": order[True], "staged": order[False]})
 
 
 # =========================================================================
-# 8. Walking the Reaction Mass Biped (robots/biped_walking.py, Chapter 20)
+# 8. Walking the Reaction Mass Biped (robots/biped_walking.py, Chapter 17)
 # =========================================================================
 # A generator of its own, so that the checks above keep their random states.
 import json  # noqa: E402
@@ -843,7 +843,7 @@ for _ in range(50):
     v, v_plus, imp_kkt, M_f, C_c = bw.impact_kkt(s, l_0)
     v_new = np.concatenate([new.Omega1, new.OmegaP, new.slide_dot, new.Omega2,
                             bw.hip_velocity(new.l, new.l_dot, new.R1, new.Omega1)])
-    # eq20-impact against eq20-kkt: same impulse, same velocities after eq20-relabel
+    # eq17-impact against eq17-kkt: same impulse, same velocities after eq17-relabel
     worst["kkt"] = max(worst["kkt"], np.abs(imp - imp_kkt).max(), np.abs(bw.relabel(v_plus) - v_new).max())
     worst["stick"] = max(worst["stick"], np.abs(C_c @ v_plus).max())
     c = -l_0 * s.R2 @ E3                                # the landing foot, seen from the hip
@@ -856,7 +856,7 @@ for _ in range(50):
     worst["carnot"] = max(worst["carnot"], abs((T_minus - T_plus) - 0.5 * dv @ M_f @ dv))
     worst["loss"] = min(worst["loss"], T_minus - T_plus)
     worst["relabel"] = max(worst["relabel"], np.abs(bw.relabel(bw.relabel(v)) - v).max())
-ck.true("biped_walking: impact closed form eq20-impact equals the 18 x 18 system eq20-kkt (with eq20-relabel)",
+ck.true("biped_walking: impact closed form eq17-impact equals the 18 x 18 system eq17-kkt (with eq17-relabel)",
         worst["kkt"] < 1e-10, f"err {worst['kkt']:.1e}")
 ck.true("biped_walking: the landing foot is at rest after the impact", worst["stick"] < 1e-12, f"err {worst['stick']:.1e}")
 ck.true("biped_walking: angular momentum about the landing foot, summed mass by mass, is conserved by the impact",
@@ -890,15 +890,15 @@ ck.true("reaction_mass_biped: linearize equals geomech linearize at random stanc
 # the tracking controller: thesis law by default, eq6-law per factor with BookGains; equal on the primitive
 gait = bw.Gait()
 s_d, d = bw.primitive_state(0.37, 0.4, gait), bw.primitive(0.37, 0.4, gait)
-ck.close("reaction_mass_biped: on the primitive the two tracking laws give the same input (eq20-law, eq6-law)",
+ck.close("reaction_mass_biped: on the primitive the two tracking laws give the same input (eq17-law, eq6-law)",
          bw.pack_u(biped.tracking_controller(s_d, d)), bw.pack_u(biped.tracking_controller(s_d, d, bw.BookGains())),
          tol=1e-10)
 
-# a short walk reproduces the step lengths that verify/ch20.py records for the chapter
-quoted = json.loads((HERE / "ch20_values.json").read_text())["walk_straight"]
+# a short walk reproduces the step lengths that verify/ch17.py records for the chapter
+quoted = json.loads((HERE / "ch17_values.json").read_text())["walk_straight"]
 _, walked = bw.walk([0.0] * 2, record=0)
 got = [st["step_length"] for st in walked]
-ck.true("biped_walking: two steps of walk reproduce the step lengths of ch20_values.json exactly",
+ck.true("biped_walking: two steps of walk reproduce the step lengths of ch17_values.json exactly",
         got == quoted["step_lengths"][:2] and walked[0]["step_time"] == quoted["first_step_time"],
         f"{got[0]:.6f} m, {got[1]:.6f} m")
 

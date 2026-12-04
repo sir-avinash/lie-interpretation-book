@@ -1,1012 +1,1239 @@
-"""Chapter 12: variational integrators and collocation. Every identity, derivation step and quoted number.
+"""Numerical checks for Chapter 12 (filtering on Lie groups).  Run: python verify/ch12.py
 
-    python verify/ch12.py
+The filters, simulations and Monte Carlo studies live here, and the figure
+script and the notebook reproduce them, so the figures show what is verified.
 
-Discrete Euler-Lagrange equations are checked against finite differences of the action sum.
-The continuous equations they approximate are derived a second time with geomech (check_eom).
+Conventions (the chapter's):
+  * a hat marks an estimate; the errors are estimate relative to truth,
+        E_r = Xhat X^{-1} = exp(chi_r^),     E_l = X^{-1} Xhat = exp(chi^);
+  * the vector of an element of the Lie algebra of SE_K(3) lists the linear
+    blocks in the order of the columns of the matrix, then the rotation:
+        SE_2(3):  X = [R v x],   chi = (chi_v, chi_x, chi_R);
+  * a correction subtracts: Xhat+ = exp(-(Ktilde ytilde)^) Xhat.
 """
 import os
+import sys
+from pathlib import Path
 
 os.environ.setdefault("OMP_NUM_THREADS", "1")
 
-import time
+import numpy as np  # noqa: E402
+from scipy.integrate import solve_ivp  # noqa: E402
+from scipy.linalg import expm  # noqa: E402
 
-import numpy as np
-from scipy.optimize import minimize
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from common import Checker, expm_so3, hat, random_rotation, vee  # noqa: E402
 
-from geomech import check_eom, compute_eom, systems, to_standard_form
-from geomech.codegen import StateLayout, collect_params, load_module, module_source
-from geomech.simulation import accelerations
-
-from common import Checker, expm_so3, hat, random_rotation, vee
-
-ck = Checker("ch12")
-rng = np.random.default_rng(12)
-E3 = np.array([0.0, 0.0, 1.0])
 G = 9.81
-I3 = np.eye(3)
+E1, E2, E3 = np.eye(3)
 
 
-def cross(a, b):
-    return np.array([a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]])
+def unit(v):
+    return np.asarray(v, float) / np.linalg.norm(v)
+
+
+def wrap(a):
+    """Wrap an angle into (-pi, pi]: the logarithm on the circle."""
+    return np.pi - np.mod(np.pi - a, 2 * np.pi)
+
+
+# ------------------------------------------------------------ SO(3), batched
+def hat_b(w):
+    """Hat map on an array (..., 3) -> (..., 3, 3)."""
+    w = np.asarray(w, float)
+    M = np.zeros(w.shape[:-1] + (3, 3))
+    M[..., 0, 1], M[..., 0, 2] = -w[..., 2], w[..., 1]
+    M[..., 1, 0], M[..., 1, 2] = w[..., 2], -w[..., 0]
+    M[..., 2, 0], M[..., 2, 1] = -w[..., 1], w[..., 0]
+    return M
+
+
+def _coef(w):
+    th2 = np.sum(w * w, axis=-1)[..., None, None]
+    th = np.sqrt(th2)
+    small = th < 1e-5
+    ths = np.where(small, 1.0, th)
+    a = np.where(small, 1 - th2 / 6, np.sin(ths) / ths)
+    b = np.where(small, 0.5 - th2 / 24, (1 - np.cos(ths)) / ths**2)
+    c = np.where(small, 1 / 6 - th2 / 120, (ths - np.sin(ths)) / ths**3)
+    return a, b, c
+
+
+def exp_so3_b(w):
+    """exp(w^) for an array of rotation vectors (..., 3)."""
+    a, b, _ = _coef(w)
+    W = hat_b(w)
+    return np.eye(3) + a * W + b * W @ W
+
+
+def jl_b(w):
+    """Left Jacobian J(w): exp((w)^ on SE_K(3)) has linear columns J(w_R) w_lin."""
+    _, b, c = _coef(w)
+    W = hat_b(w)
+    return np.eye(3) + b * W + c * W @ W
 
 
 def log_so3(R):
-    c = np.clip(0.5 * (np.trace(R) - 1.0), -1.0, 1.0)
+    """Rotation vector of R (angle in [0, pi])."""
+    c = np.clip((np.trace(R) - 1) / 2, -1, 1)
     th = np.arccos(c)
-    if th < 1e-9:
+    if th < 1e-7:
         return vee(R - R.T) / 2
+    if np.pi - th < 1e-5:
+        A = (R + np.eye(3)) / 2
+        i = int(np.argmax(np.diag(A)))
+        a = A[:, i] / np.sqrt(A[i, i])
+        s = vee(R - R.T)
+        if s @ a < 0:
+            a = -a
+        return th * a
     return th / (2 * np.sin(th)) * vee(R - R.T)
 
 
-def dexpinv(th, w):
-    """theta_dot for R = R_k exp(hat(theta)) and body rate w."""
-    t = np.sqrt(th @ th)
-    if t < 1e-6:
-        return w + 0.5 * cross(th, w) + cross(th, cross(th, w)) / 12
-    c = (1 - 0.5 * t / np.tan(0.5 * t)) / t**2
-    return w + 0.5 * cross(th, w) + c * cross(th, cross(th, w))
+def log_so3_b(R):
+    """Rotation vectors of a batch (..., 3, 3). Near half a turn it falls back to log_so3."""
+    shape = R.shape[:-2]
+    R = R.reshape(-1, 3, 3)
+    th = angle_b(R)
+    s = np.stack([R[:, 2, 1] - R[:, 1, 2], R[:, 0, 2] - R[:, 2, 0], R[:, 1, 0] - R[:, 0, 1]], -1)
+    small = th < 1e-7
+    f = np.where(small, 0.5, th / (2 * np.sin(np.where(small, 1.0, th))))
+    w = f[:, None] * s
+    for i in np.nonzero(np.pi - th < 1e-4)[0]:
+        w[i] = log_so3(R[i])
+    return w.reshape(shape + (3,))
 
 
-# =========================================================================
-# 1. The planar pendulum and four first steps  (m = 1 kg, l = 1 m)
-GL = G / 1.0                                   # g / l
+def angle_b(R):
+    """Rotation angle of each matrix in a batch, in radians."""
+    return np.arccos(np.clip((np.trace(R, axis1=-2, axis2=-1) - 1) / 2, -1, 1))
 
 
-def pend_energy(th, w):
-    """Energy above the hanging rest state, per unit m l^2."""
-    return 0.5 * w * w + GL * (1 - np.cos(th))
+# --------------------------------------------- SE_K(3) as (K+3)x(K+3) matrices
+def sek_mat(R, cols):
+    """X = [R c_1 ... c_K; 0 I]."""
+    K = len(cols)
+    X = np.eye(3 + K)
+    X[:3, :3] = R
+    for i, c in enumerate(cols):
+        X[:3, 3 + i] = c
+    return X
 
 
-def explicit_euler(th, w, h):
-    return th + h * w, w - h * GL * np.sin(th)
+def sek_hat(chi):
+    """chi = (lin_1, ..., lin_K, rot) -> matrix of the Lie algebra."""
+    K = len(chi) // 3 - 1
+    M = np.zeros((3 + K, 3 + K))
+    M[:3, :3] = hat(chi[3 * K:])
+    for i in range(K):
+        M[:3, 3 + i] = chi[3 * i:3 * i + 3]
+    return M
 
 
-def implicit_euler(th, w, h):
-    th1, w1 = th, w
-    for _ in range(60):
-        f = th1 - th - h * (w - h * GL * np.sin(th1))
-        th1 -= f / (1 + h * h * GL * np.cos(th1))
-    return th1, w - h * GL * np.sin(th1)
+def sek_vee(M):
+    K = M.shape[0] - 3
+    return np.concatenate([M[:3, 3 + i] for i in range(K)] + [vee(M[:3, :3])])
 
 
-def symplectic_euler(th, w, h):
-    w1 = w - h * GL * np.sin(th)
-    return th + h * w1, w1
+def sek_exp(chi):
+    K = len(chi) // 3 - 1
+    w = chi[3 * K:]
+    J = jl_b(w)
+    return sek_mat(exp_so3_b(w), [J @ chi[3 * i:3 * i + 3] for i in range(K)])
 
 
-def verlet(th, w, h):
-    wh = w - 0.5 * h * GL * np.sin(th)
-    th1 = th + h * wh
-    return th1, wh - 0.5 * h * GL * np.sin(th1)
+def sek_log(X):
+    K = X.shape[0] - 3
+    w = log_so3(X[:3, :3])
+    Ji = np.linalg.inv(jl_b(w))
+    return np.concatenate([Ji @ X[:3, 3 + i] for i in range(K)] + [w])
 
 
-def run_planar(step, th0, w0, h, n):
-    out = np.empty((n + 1, 2))
-    out[0] = th0, w0
-    th, w = th0, w0
-    for k in range(n):
-        th, w = step(th, w, h)
-        out[k + 1] = th, w
-    return out
+def sek_inv(X):
+    K = X.shape[0] - 3
+    R = X[:3, :3]
+    return sek_mat(R.T, [-R.T @ X[:3, 3 + i] for i in range(K)])
 
 
-TH0, H_P, T_P = np.radians(60.0), 0.05, 10.0
-N_P = int(round(T_P / H_P))
-E0_P = pend_energy(TH0, 0.0)
-planar = {name: run_planar(step, TH0, 0.0, H_P, N_P) for name, step in
-          [("explicit", explicit_euler), ("implicit", implicit_euler), ("symplectic", symplectic_euler), ("verlet", verlet)]}
-en = {k: pend_energy(v[:, 0], v[:, 1]) for k, v in planar.items()}
-ck.record("planar", {"theta0_deg": 60.0, "h": H_P, "T": T_P, "E0_J": float(E0_P),
-                     "period_s": float(4 / np.sqrt(GL) * 1.6858)})    # K(sin 30 deg) = 1.6858
-ck.record("planar_E_end_explicit_J", float(en["explicit"][-1]))
-ck.record("planar_E_end_implicit_J", float(en["implicit"][-1]))
-ck.record("planar_E_band_symplectic_J", [float(en["symplectic"].min()), float(en["symplectic"].max())])
-ck.record("planar_E_band_verlet_J", [float(en["verlet"].min()), float(en["verlet"].max())])
-ck.true("explicit Euler: the energy of the pendulum is larger after each of the first five seconds, and ends five times larger",
-        np.all(np.diff(en["explicit"][:101:20]) > 0) and en["explicit"][-1] > 5 * E0_P, f"{E0_P:.2f} -> {en['explicit'][-1]:.1f} J")
-ck.true("implicit Euler: the energy of the pendulum only decays", np.all(np.diff(en["implicit"]) < 1e-15), f"{E0_P:.2f} -> {en['implicit'][-1]:.2f} J")
-ck.true("symplectic Euler: energy stays in a band", np.abs(en["symplectic"] - E0_P).max() < 0.25 * E0_P,
-        f"{en['symplectic'].min():.2f} to {en['symplectic'].max():.2f} J")
-ck.true("Stormer-Verlet: energy stays in a narrower band", np.abs(en["verlet"] - E0_P).max() < 0.02 * E0_P,
-        f"{en['verlet'].min():.3f} to {en['verlet'].max():.3f} J")
-# explicit Euler goes over the top
-first_over = int(np.argmax(np.abs(planar["explicit"][:, 0]) > np.pi))
-ck.true("explicit Euler pendulum goes over the top within 10 s", first_over > 0, f"at t = {first_over * H_P:.2f} s")
-ck.record("planar_explicit_over_top_s", float(first_over * H_P))
-ck.record("planar_implicit_amplitude_end_deg", float(np.degrees(np.abs(planar["implicit"][-40:, 0]).max())))
-
-# linear oscillator: exact statements. theta_dd = -(g/l) theta
-a2 = GL * H_P**2                                # h^2 g / l
-th, w = 0.3, -0.2
-E_lin = lambda th, w: 0.5 * w * w + 0.5 * GL * th * th
-th1, w1 = th + H_P * w, w - H_P * GL * th
-ck.close("linear oscillator, explicit Euler: energy is multiplied by 1 + h^2 g/l each step", E_lin(th1, w1), (1 + a2) * E_lin(th, w), tol=1e-13)
-Mi = np.linalg.inv(np.array([[1, -H_P], [H_P * GL, 1]]))
-th1, w1 = Mi @ np.array([th, w])
-ck.close("linear oscillator, implicit Euler: energy is divided by 1 + h^2 g/l each step", E_lin(th1, w1), E_lin(th, w) / (1 + a2), tol=1e-13)
-ck.record("planar_euler_energy_factor", float(1 + a2))
-ck.record("planar_euler_energy_factor_10s", float((1 + a2) ** N_P))
-Ms = np.array([[1 - a2, H_P], [-H_P * GL, 1]])     # symplectic Euler
-Mv = np.array([[1 - a2 / 2, H_P], [-H_P * GL * (1 - a2 / 4), 1 - a2 / 2]])   # Verlet
-ck.close("area: det of the explicit Euler step is 1 + h^2 g/l", np.linalg.det(np.array([[1, H_P], [-H_P * GL, 1]])), 1 + a2, tol=1e-13)
-ck.close("area: det of the implicit Euler step is 1/(1 + h^2 g/l)", np.linalg.det(Mi), 1 / (1 + a2), tol=1e-13)
-ck.close("area: det of the symplectic Euler step is 1", np.linalg.det(Ms), 1.0, tol=1e-13)
-ck.close("area: det of the Verlet step is 1", np.linalg.det(Mv), 1.0, tol=1e-13)
-s = np.array([th, w])
-Em = lambda s: 0.5 * s[1] ** 2 + 0.5 * GL * (1 - a2 / 4) * s[0] ** 2
-worst = 0.0
-s_k = s.copy()
-for _ in range(2000):
-    s_k = Mv @ s_k
-    worst = max(worst, abs(Em(s_k) - Em(s)))
-ck.true("linear oscillator, Verlet: w^2/2 + (g/l)(1 - h^2 g/4l) theta^2/2 is conserved exactly", worst < 1e-13, f"err {worst:.1e}")
-# nonlinear pendulum: area preservation of the Verlet step (Jacobian determinant) and not of Euler
-def jac(step, th, w, h, e=1e-6):
-    c1 = (np.array(step(th + e, w, h)) - np.array(step(th - e, w, h))) / (2 * e)
-    c2 = (np.array(step(th, w + e, h)) - np.array(step(th, w - e, h))) / (2 * e)
-    return np.column_stack([c1, c2])
-dets = {n: np.linalg.det(jac(f, 1.1, -0.7, H_P)) for n, f in
-        [("explicit", explicit_euler), ("implicit", implicit_euler), ("symplectic", symplectic_euler), ("verlet", verlet)]}
-ck.close("nonlinear pendulum: Verlet and symplectic Euler preserve area", [dets["verlet"], dets["symplectic"]], [1, 1], tol=1e-8)
-ck.true("nonlinear pendulum: explicit Euler expands area, implicit Euler shrinks it", dets["explicit"] > 1.005 and dets["implicit"] < 0.995,
-        f"det {dets['explicit']:.4f}, {dets['implicit']:.4f}")
-# long run of Verlet: no drift, band scales with h^2
-def verlet_band(h, T):
-    th, w = TH0, 0.0
-    lo = hi = 0.0
-    n = int(round(T / h))
-    first = None
-    for k in range(n):
-        th, w = verlet(th, w, h)
-        d = pend_energy(th, w) - E0_P
-        lo, hi = min(lo, d), max(hi, d)
-        if k == n // 10:
-            first = max(-lo, hi)
-    return max(-lo, hi), first
-b1, b1_first = verlet_band(0.05, 20000.0)
-b2, _ = verlet_band(0.025, 2000.0)
-ck.true("Verlet over 20 000 s (400 000 steps): the energy band does not widen", b1 < 1.001 * b1_first, f"band {b1:.4f} J, first tenth {b1_first:.4f} J")
-ck.true("Verlet: halving h divides the energy band by 4", 3.8 < b1 / b2 < 4.2, f"ratio {b1 / b2:.2f}")
-ck.record("planar_verlet_band_20000s_J", float(b1))
-ck.record("planar_verlet_band_ratio_h_halved", float(b1 / b2))
-
-# =========================================================================
-# 2. Discrete mechanics on flat ground: the ball of Chapter 4 and a particle in a plane
-m_b, tf_b, N_b = 1.0, 1.0, 5
-h_b = tf_b / N_b
+def sek_Ad(X):
+    """Adjoint matrix: X chi^ X^{-1} = (Ad_X chi)^, in the ordering (lin..., rot)."""
+    K = X.shape[0] - 3
+    R = X[:3, :3]
+    A = np.zeros((3 * K + 3, 3 * K + 3))
+    for i in range(K + 1):
+        A[3 * i:3 * i + 3, 3 * i:3 * i + 3] = R
+    for i in range(K):
+        A[3 * i:3 * i + 3, 3 * K:] = hat(X[:3, 3 + i]) @ R
+    return A
 
 
-def Lh_ball(xa, xb, h):
-    """Discrete Lagrangian of a ball in gravity: height only."""
-    return 0.5 * m_b * (xb - xa) ** 2 / h - 0.5 * h * m_b * G * (xa + xb)
+def Ad_b(R, cols):
+    """Batched adjoint of SE_K(3) from R (N,3,3) and a list of K columns (N,3)."""
+    K = len(cols)
+    N = R.shape[0]
+    A = np.zeros((N, 3 * K + 3, 3 * K + 3))
+    for i in range(K + 1):
+        A[:, 3 * i:3 * i + 3, 3 * i:3 * i + 3] = R
+    for i, c in enumerate(cols):
+        A[:, 3 * i:3 * i + 3, 3 * K:] = hat_b(c) @ R
+    return A
 
 
-def S_ball(x, h):
-    return sum(Lh_ball(x[k], x[k + 1], h) for k in range(len(x) - 1))
+# ------------------------------------------------- IMU kinematics on SE_2(3)
+def imu_f(X, Om, a_s):
+    """Continuous dynamics f_u(X) of [R v x]: R' = R Om^, v' = R a_s - g e3, x' = v."""
+    R, v = X[:3, :3], X[:3, 3]
+    F = np.zeros((5, 5))
+    F[:3, :3] = R @ hat(Om)
+    F[:3, 3] = R @ a_s - G * E3
+    F[:3, 4] = v
+    return F
 
 
-t_b = np.linspace(0, tf_b, N_b + 1)
-x_exact = 0.5 * G * t_b * (tf_b - t_b)            # parabola through x(0) = x(1) = 0
-# discrete Euler-Lagrange: m (x_{k+1} - 2 x_k + x_{k-1}) = -h^2 m g. Solve the two-point problem.
-A_b = np.zeros((N_b - 1, N_b - 1))
-for i in range(N_b - 1):
-    A_b[i, i] = -2
-    if i > 0:
-        A_b[i, i - 1] = 1
-    if i < N_b - 2:
-        A_b[i, i + 1] = 1
-x_disc = np.concatenate([[0], np.linalg.solve(A_b, -h_b**2 * G * np.ones(N_b - 1)), [0]])
-ck.close("ball: the discrete path lies on the parabola at every knot", x_disc, x_exact, tol=1e-12)
-grad = np.array([(S_ball(x_disc + 1e-6 * np.eye(N_b + 1)[k], h_b) - S_ball(x_disc - 1e-6 * np.eye(N_b + 1)[k], h_b)) / 2e-6 for k in range(1, N_b)])
-ck.close("ball: the action sum is stationary at the discrete path (finite differences)", grad, 0, tol=1e-8)
-eps_b = 0.1
-dS = S_ball(x_disc + eps_b * np.eye(N_b + 1)[2], h_b) - S_ball(x_disc, h_b)
-dS_m = S_ball(x_disc - eps_b * np.eye(N_b + 1)[2], h_b) - S_ball(x_disc, h_b)
-ck.close("ball: moving one knot by eps raises the action sum by m eps^2 / h, either way", [dS, dS_m], m_b * eps_b**2 / h_b, tol=1e-12)
-ck.record("ball", {"m": m_b, "tf": tf_b, "N": N_b, "h": h_b, "knot_heights_m": x_disc.tolist(), "apex_m": float(G * tf_b**2 / 8)})
-ck.record("ball_action_rise_knot_0.1m", float(dS))
-ck.record("ball_action_sum", float(S_ball(x_disc, h_b)))
-S_exact = m_b * G**2 * tf_b**3 / 24 - m_b * G**2 * tf_b**3 / 12     # int (m xd^2/2 - m g x)
-ck.record("ball_action_exact", float(S_exact))
-ck.true("ball: action sum is within h^2 of the action integral", abs(S_ball(x_disc, h_b) - S_exact) < 0.2, f"{S_ball(x_disc, h_b):.4f} vs {S_exact:.4f}")
-
-# a particle in the plane with a central force: Verlet from the discrete Legendre transform
-kc = 3.0                                         # potential kc |x|^4 / 4 + |x|^2 / 2
+def imu_step(R, v, x, Om, a_s, h):
+    """One step with the inputs held: batched over the leading axis."""
+    acc = np.einsum("...ij,...j->...i", R, a_s) - G * E3
+    return R @ exp_so3_b(Om * h), v + acc * h, x + v * h + 0.5 * acc * h * h
 
 
-def Uc(x):
-    r2 = x @ x
-    return 0.25 * kc * r2 * r2 + 0.5 * r2
+def A_right(K=2):
+    """Matrix of the log of the right-invariant error of IMU kinematics, order (v, x, [c], R)."""
+    n = 3 * K + 3
+    A = np.zeros((n, n))
+    A[0:3, 3 * K:] = -G * hat(E3)      # chi_v' = -g e3 x chi_R
+    A[3:6, 0:3] = np.eye(3)            # chi_x' = chi_v
+    return A
 
 
-def Fc(x):
-    return -(kc * (x @ x) + 1.0) * x
+def A_left(Om, a_s):
+    """Matrix of the log of the left-invariant error: depends on the inputs, not on the state."""
+    A = np.zeros((9, 9))
+    for i in range(3):
+        A[3 * i:3 * i + 3, 3 * i:3 * i + 3] = -hat(Om)
+    A[0:3, 6:9] = -hat(a_s)
+    A[3:6, 0:3] = np.eye(3)
+    return A
 
 
-def Lh_c(xa, xb, h):
-    return 0.5 * (xb - xa) @ (xb - xa) / h - 0.5 * h * (Uc(xa) + Uc(xb))
+def Phi_right(h, K=2):
+    A = A_right(K)
+    return np.eye(A.shape[0]) + A * h + A @ A * (h * h / 2)     # A^3 = 0
 
 
-def verlet_c(x, p, h):
-    ph = p + 0.5 * h * Fc(x)
-    x1 = x + h * ph
-    return x1, ph + 0.5 * h * Fc(x1)
+# -------------------------------------------- navigation scenario (worked case)
+class Scenario:
+    """A vehicle flying a banked figure with an IMU, seeing known landmarks in its body frame."""
+
+    def __init__(self, T=20.0, h=0.01, every=10,
+                 sig_g=0.01, sig_a=0.1, sig_y=0.1):
+        self.h, self.T, self.every = h, T, every
+        self.n = int(round(T / h))
+        self.sig_g, self.sig_a, self.sig_y = sig_g, sig_a, sig_y
+        self.landmarks = np.array([[3.5, 0.5, 0.0], [-2.5, 3.0, 0.0], [-1.5, -3.5, 0.8]])
+        t = np.arange(self.n + 1) * h
+        w1 = 2 * np.pi / 10.0
+        pos = np.stack([2.5 * np.cos(w1 * t), 2.0 * np.sin(w1 * t), 1.5 + 0.5 * np.sin(2 * w1 * t)], -1)
+        vel = np.stack([-2.5 * w1 * np.sin(w1 * t), 2.0 * w1 * np.cos(w1 * t), w1 * np.cos(2 * w1 * t)], -1)
+        acc = np.stack([-2.5 * w1**2 * np.cos(w1 * t), -2.0 * w1**2 * np.sin(w1 * t),
+                        -2 * w1**2 * np.sin(2 * w1 * t)], -1)
+        Rs = np.zeros((self.n + 1, 3, 3))
+        for k in range(self.n + 1):
+            b3 = unit(acc[k] + G * E3)                 # thrust axis of a multicopter
+            hd = np.array([vel[k, 0], vel[k, 1], 0.0])
+            b2 = unit(np.cross(b3, hd))
+            Rs[k] = np.column_stack([np.cross(b2, b3), b2, b3])
+        self.Om = np.array([log_so3(Rs[k].T @ Rs[k + 1]) / h for k in range(self.n)])
+        self.a_s = np.einsum("kji,kj->ki", Rs[:-1], acc[:-1] + G * E3)
+        # the truth is the discrete model driven by these inputs
+        R, v, x = Rs[0], vel[0], pos[0]
+        self.R, self.v, self.x = [R], [v], [x]
+        for k in range(self.n):
+            R, v, x = imu_step(R, v, x, self.Om[k], self.a_s[k], h)
+            self.R.append(R), self.v.append(v), self.x.append(x)
+        self.R, self.v, self.x = np.array(self.R), np.array(self.v), np.array(self.x)
+        self.t = t
+
+    def meas(self, k):
+        """Noise-free landmark positions in the body frame at step k, shape (L, 3)."""
+        return (self.landmarks - self.x[k]) @ self.R[k]
 
 
-h_c = 0.05
-xs, ps = [np.array([1.0, 0.2])], [np.array([-0.3, 0.9])]
-for k in range(6):
-    x1, p1 = verlet_c(xs[-1], ps[-1], h_c)
-    xs.append(x1)
-    ps.append(p1)
-
-
-def fd_grad(fun, x, e=1e-6):
-    g = np.zeros(len(x))
-    for i in range(len(x)):
-        d = np.zeros(len(x))
-        d[i] = e
-        g[i] = (fun(x + d) - fun(x - d)) / (2 * e)
-    return g
-
-
-worst = max(np.abs(fd_grad(lambda y: Lh_c(xs[k - 1], y, h_c) + Lh_c(y, xs[k + 1], h_c), xs[k])).max() for k in range(1, 6))
-ck.true("particle: Verlet satisfies the discrete Euler-Lagrange equations (finite differences of the action sum)", worst < 1e-8, f"residual {worst:.1e}")
-k = 3
-ck.close("particle: p_k = -dL_h(x_k, x_k+1)/dx_k", -fd_grad(lambda y: Lh_c(y, xs[k + 1], h_c), xs[k]), ps[k], tol=1e-8)
-ck.close("particle: p_k+1 = dL_h(x_k, x_k+1)/dx_k+1", fd_grad(lambda y: Lh_c(xs[k], y, h_c), xs[k + 1]), ps[k + 1], tol=1e-8)
-# symplectic in two degrees of freedom: M' Jc M = Jc
-def flowmap(z):
-    x1, p1 = verlet_c(z[:2], z[2:], h_c)
-    return np.concatenate([x1, p1])
-z0 = np.array([1.0, 0.2, -0.3, 0.9])
-Mjac = np.column_stack([(flowmap(z0 + 1e-6 * np.eye(4)[i]) - flowmap(z0 - 1e-6 * np.eye(4)[i])) / 2e-6 for i in range(4)])
-Jc = np.block([[np.zeros((2, 2)), I3[:2, :2]], [-I3[:2, :2], np.zeros((2, 2))]])
-ck.close("particle: the Verlet step is symplectic, M' Jc M = Jc", Mjac.T @ Jc @ Mjac, Jc, tol=1e-8)
-# Noether: rotation symmetry -> angular momentum exactly conserved; energy only in a band
-x, p = xs[0], ps[0]
-ang0, E0c = x[0] * p[1] - x[1] * p[0], 0.5 * p @ p + Uc(x)
-ang_err = e_band = 0.0
-for _ in range(100000):
-    x, p = verlet_c(x, p, h_c)
-    ang_err = max(ang_err, abs(x[0] * p[1] - x[1] * p[0] - ang0))
-    e_band = max(e_band, abs(0.5 * p @ p + Uc(x) - E0c))
-ck.true("particle: angular momentum conserved to rounding over 100 000 steps (discrete Noether)", ang_err < 1e-11, f"err {ang_err:.1e}")
-ck.true("particle: energy is not conserved exactly, but stays in a band", 1e-6 < e_band < 0.02 * E0c, f"band {e_band:.1e} of {E0c:.2f}")
-
-# =========================================================================
-# 3. The rigid body: Lie group variational integrator
-J_p = np.diag([0.20, 0.25, 0.10])                # the 3D pendulum of Chapter 4
-m_p, rho_p = 1.0, np.array([0.0, 0.0, -0.4])
-
-
-def Jbar_of(J):
-    return 0.5 * np.trace(J) * I3 - J
-
-
-Jbar_p = Jbar_of(J_p)
-# kinetic energy as a trace
-for _ in range(5):
-    Jr = random_rotation(rng) @ np.diag(rng.uniform(0.1, 1, 3))
-    Jr = Jr @ Jr.T
-    Om = rng.normal(size=3)
-    ck.close("kinetic energy: Om.J Om/2 = tr(hat(Om) Jbar hat(Om)')/2", 0.5 * Om @ Jr @ Om, 0.5 * np.trace(hat(Om) @ Jbar_of(Jr) @ hat(Om).T), tol=1e-12)
-    U = random_rotation(rng)
-    ck.close("tr((U - I) Jbar (U - I)')/2 = tr((I - U) Jbar)", 0.5 * np.trace((U - I3) @ Jbar_of(Jr) @ (U - I3).T), np.trace((I3 - U) @ Jbar_of(Jr)), tol=1e-12)
-    x = rng.normal(size=3)
-    A = rng.normal(size=(3, 3))
-    ck.close("tr(hat(x) A) = -x . vee(A - A')", np.trace(hat(x) @ A), -x @ vee(A - A.T), tol=1e-12)
-    ck.close("hat(x) Jbar + Jbar hat(x) = hat(J x)", hat(x) @ Jbar_of(Jr) + Jbar_of(Jr) @ hat(x), hat(Jr @ x), tol=1e-12)
-
-
-def step_momentum(Om, h, J):
-    """Right side of the implicit equation: (sin th/th) J Om + ((1 - cos th)/th^2) h Om x J Om, th = h |Om|."""
-    th = h * np.sqrt(Om @ Om)
-    if th < 1e-4:
-        a, b = 1 - th * th / 6, 0.5 - th * th / 24
+def initial_estimates(sc, rng, N, ang_deg, sig_v, sig_x, fixed_angle=False):
+    """Estimates at k = 0: Rhat = R exp(dtheta^), vhat = v + dv, xhat = x + dx."""
+    if fixed_angle:
+        dth = np.radians(ang_deg) * np.array([unit(a) for a in rng.normal(size=(N, 3))])
     else:
-        a, b = np.sin(th) / th, (1 - np.cos(th)) / th**2
-    JO = J @ Om
-    return a * JO + b * h * cross(Om, JO)
-
-
-for _ in range(5):
-    Om, hh = rng.normal(size=3) * 3, rng.uniform(0.01, 0.3)
-    U = expm_so3(hh * Om)
-    ck.close("vee(U Jbar - Jbar U')/h equals the vector form in Om", vee(U @ Jbar_p - Jbar_p @ U.T) / hh, step_momentum(Om, hh, J_p), tol=1e-12)
-    ck.close("vee(Jbar U - U' Jbar) = U' vee(U Jbar - Jbar U')", vee(Jbar_p @ U - U.T @ Jbar_p), U.T @ vee(U @ Jbar_p - Jbar_p @ U.T), tol=1e-12)
-    ck.close("vector form to second order: J Om + (h/2) Om x J Om", step_momentum(Om, 1e-3, J_p), J_p @ Om + 0.5e-3 * cross(Om, J_p @ Om), tol=1e-4)
-
-NEWTON_ITS = []
-
-
-def solve_step(pb, h, J, tol=1e-14):
-    """Solve step_momentum(Om) = pb for Om by Newton's method on the Lie algebra."""
-    Om = np.linalg.solve(J, pb)
-    for it in range(50):
-        r = step_momentum(Om, h, J) - pb
-        if np.max(np.abs(r)) < tol * (1 + np.max(np.abs(pb))):
-            break
-        Om = Om - np.linalg.solve(J + 0.5 * h * (hat(Om) @ J - hat(J @ Om)), r)
-    NEWTON_ITS.append(it)
-    return Om
-
-
-def torque_pend(R):
-    return m_p * G * cross(R.T @ E3, rho_p)
-
-
-def torque_none(R):
-    return np.zeros(3)
-
-
-def lgvi_step(R, p, h, J=J_p, torque=torque_pend, tau0=0.0, tau1=0.0):
-    """One step of the Lie group variational integrator. Returns R_{k+1}, p_{k+1}, Omega_k."""
-    pb = p + 0.5 * h * (torque(R) + tau0)
-    Om = solve_step(pb, h, J)
-    U = expm_so3(h * Om)
-    R1 = R @ U
-    return R1, U.T @ pb + 0.5 * h * (torque(R1) + tau1), Om
-
-
-def Lh_rb(Ra, Rb, h, J=J_p, pot=True):
-    v = np.trace((I3 - Ra.T @ Rb) @ Jbar_of(J)) / h
-    if pot:
-        v -= 0.5 * h * m_p * G * (E3 @ (Ra @ rho_p) + E3 @ (Rb @ rho_p))
-    return v
-
-
-def energy_pend(R, p):
-    return 0.5 * p @ np.linalg.solve(J_p, p) + m_p * G * E3 @ (R @ rho_p)
-
-
-R0_p, Om0_p = expm_so3(np.array([2.0, 0.0, 0.0])), np.array([0.0, 0.5, 6.0])     # start of fig4-integrators
-p0_p = J_p @ Om0_p
-E0_3d = energy_pend(R0_p, p0_p)
-E_rest = m_p * G * rho_p[2]
-ck.close("3D pendulum: energy above rest matches Chapter 4", E0_3d - E_rest, 7.388210186610987, tol=1e-9)
-
-h3 = 0.02
-Rs, ps, Oms = [R0_p], [p0_p], []
-for k in range(8):
-    R1, p1, Om = lgvi_step(Rs[-1], ps[-1], h3)
-    Rs.append(R1)
-    ps.append(p1)
-    Oms.append(Om)
-ck.true("implicit equation solved to tolerance by Newton in a few iterations", max(NEWTON_ITS) <= 6, f"max {max(NEWTON_ITS)} iterations")
-res = max(np.abs(step_momentum(Oms[k], h3, J_p) - ps[k] - 0.5 * h3 * torque_pend(Rs[k])).max() for k in range(8))
-ck.true("implicit equation residual along the trajectory", res < 1e-13, f"{res:.1e}")
-
-
-def fd_rot(fun, e=1e-6):
-    """Derivative of fun(exp(hat(eps))) at the identity."""
-    return np.array([(fun(expm_so3(e * I3[i])) - fun(expm_so3(-e * I3[i]))) / (2 * e) for i in range(3)])
-
-
-worst = max(np.abs(fd_rot(lambda X: Lh_rb(Rs[k - 1], Rs[k] @ X, h3) + Lh_rb(Rs[k] @ X, Rs[k + 1], h3))).max() for k in range(1, 8))
-ck.true("LGVI: the action sum is stationary under R_k -> R_k exp(eps hat(eta)) (finite differences)", worst < 1e-8, f"residual {worst:.1e}")
-k = 4
-ck.close("LGVI: p_k is minus the slope of L_h in its first slot", -fd_rot(lambda X: Lh_rb(Rs[k] @ X, Rs[k + 1], h3)), ps[k], tol=1e-8)
-ck.close("LGVI: p_k+1 is the slope of L_h in its second slot", fd_rot(lambda X: Lh_rb(Rs[k], Rs[k + 1] @ X, h3)), ps[k + 1], tol=1e-8)
-# variation of the step rotation
-eta0, eta1 = rng.normal(size=3), rng.normal(size=3)
-U = Rs[3].T @ Rs[4]
-dU = ((Rs[3] @ expm_so3(1e-6 * eta0)).T @ (Rs[4] @ expm_so3(1e-6 * eta1)) - (Rs[3] @ expm_so3(-1e-6 * eta0)).T @ (Rs[4] @ expm_so3(-1e-6 * eta1))) / 2e-6
-ck.close("variation of the step rotation: dU = -hat(eta_k) U + U hat(eta_k+1)", dU, -hat(eta0) @ U + U @ hat(eta1), tol=1e-8)
-
-# continuous model, derived a second time with geomech
-EOM_TOL = 1e-5
-geomech_errors = {}
-
-
-def library(name):
-    s = systems.get(name)
-    variables, inputs = s.variables, list(s.inputs)
-    eom = compute_eom(s.L, s.dW, variables)
-    err = check_eom(s.L, s.dW, variables, eom, inputs=inputs)
-    sf = to_standard_form(eom, variables, inputs)
-    layout = StateLayout(variables, inputs, collect_params([s.L, s.dW], variables, inputs))
-    geomech_errors[name] = float(err)
-    ck.true(f"geomech check_eom: {name}", err < EOM_TOL, f"err {err:.1e}")
-    return load_module(module_source(sf, layout, lagrangian=s.L), name), layout, dict(s.params)
-
-
-J_inv = np.linalg.inv(J_p)
-
-
-def accel_pend(R, Om, tau=0.0):
-    return J_inv @ (torque_pend(R) + tau - cross(Om, J_p @ Om))
-
-
-rp_mod, rp_layout, rp_par = library("rigid_pendulum")
-rp_par.update({"J": J_p, "\\rho": rho_p, "m": m_p, "g": G})
-worst = 0.0
-for _ in range(10):
-    R, Om, tau = random_rotation(rng), rng.normal(size=3), rng.normal(size=3)
-    worst = max(worst, np.abs(accelerations(rp_mod, rp_layout.pack(R=R, Omega_R=Om), tau, rp_par) - accel_pend(R, Om, tau)).max())
-ck.true("3D pendulum: continuous equation used here equals the geomech model", worst < 1e-9, f"err {worst:.1e}")
-frb_mod, frb_layout, frb_par = library("free_rigid_body")
-sp_mod, sp_layout, sp_par = library("spherical_pendulum")
-
-
-def rk4_lie(R, Om, h, acc=accel_pend):
-    """RK4 with the exponential update: stages on a rotation vector, one exponential at the end."""
-    def f(th_, Om_):
-        return dexpinv(th_, Om_), acc(R @ expm_so3(th_), Om_)
-    z = np.zeros(3)
-    k1 = f(z, Om)
-    k2 = f(h / 2 * k1[0], Om + h / 2 * k1[1])
-    k3 = f(h / 2 * k2[0], Om + h / 2 * k2[1])
-    k4 = f(h * k3[0], Om + h * k3[1])
-    return R @ expm_so3(h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0])), Om + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
-
-
-def rk4_flat(R, Om, h, acc=accel_pend):
-    def f(R_, Om_):
-        return R_ @ hat(Om_), acc(R_, Om_)
-    k1 = f(R, Om)
-    k2 = f(R + h / 2 * k1[0], Om + h / 2 * k1[1])
-    k3 = f(R + h / 2 * k2[0], Om + h / 2 * k2[1])
-    k4 = f(R + h * k3[0], Om + h * k3[1])
-    return R + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]), Om + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
-
-
-def angle_between(Ra, Rb):
-    return float(np.linalg.norm(log_so3(Ra.T @ Rb)))
-
-
-# short-horizon accuracy: 1 s, reference by RK4 at a tiny step
-def run_rk4(h, T, R=R0_p, Om=Om0_p, step=rk4_lie):
-    R, Om = R.copy(), Om.copy()
-    for _ in range(int(round(T / h))):
-        R, Om = step(R, Om, h)
-    return R, Om
-
-
-def run_lgvi(h, T, R=R0_p, p=p0_p, **kw):
-    R, p = R.copy(), p.copy()
-    for _ in range(int(round(T / h))):
-        R, p, _ = lgvi_step(R, p, h, **kw)
-    return R, p
-
-
-R_ref, Om_ref = run_rk4(1e-4, 1.0)
-err_rk, err_vi = {}, {}
-for hh in (0.08, 0.04, 0.02, 0.01, 0.005):
-    err_rk[hh] = angle_between(run_rk4(hh, 1.0)[0], R_ref)
-    err_vi[hh] = angle_between(run_lgvi(hh, 1.0)[0], R_ref)
-order_rk = np.log2(err_rk[0.02] / err_rk[0.01])
-order_vi = np.log2(err_vi[0.02] / err_vi[0.01])
-ck.true("LGVI is second order (attitude error after 1 s)", 1.8 < order_vi < 2.2, f"order {order_vi:.2f}")
-ck.true("RK4 with the exponential update is fourth order", 3.6 < order_rk < 4.4, f"order {order_rk:.2f}")
-ck.record("accuracy_1s_attitude_error_deg", {"rk4": {str(k): float(np.degrees(v)) for k, v in err_rk.items()},
-                                              "lgvi": {str(k): float(np.degrees(v)) for k, v in err_vi.items()}})
-ck.record("order_measured", {"rk4": float(order_rk), "lgvi": float(order_vi)})
-ck.true("short horizon, equal step: RK4 is far more accurate than the LGVI", err_rk[0.02] < 0.01 * err_vi[0.02],
-        f"{np.degrees(err_rk[0.02]):.4f} deg vs {np.degrees(err_vi[0.02]):.2f} deg at h = 0.02")
-ck.true("short horizon, RK4 at twice the step (two torque evaluations per LGVI step) is still more accurate", err_rk[0.04] < 0.05 * err_vi[0.02],
-        f"{np.degrees(err_rk[0.04]):.3f} deg vs {np.degrees(err_vi[0.02]):.2f} deg")
-ck.true("short horizon, RK4 at four times the step (equal torque evaluations) is less accurate here", err_rk[0.08] > 5 * err_vi[0.02],
-        f"{np.degrees(err_rk[0.08]):.1f} deg vs {np.degrees(err_vi[0.02]):.2f} deg")
-
-# the hour
-T_HOUR = float(os.environ.get("CH12_T", 3600.0))
-
-
-def long_rk4(h, T, sample):
-    R, Om = R0_p.copy(), Om0_p.copy()
-    n = int(round(T / h))
-    out = []
-    for k in range(n):
-        R, Om = rk4_lie(R, Om, h)
-        if (k + 1) % sample == 0:
-            out.append(energy_pend(R, J_p @ Om) - E0_3d)
-    return np.array(out), R, Om
-
-
-def long_lgvi(h, T):
-    R, p = R0_p.copy(), p0_p.copy()
-    n = int(round(T / h))
-    lo = hi = 0.0
-    pi3_err = 0.0
-    pi3_0 = E3 @ (R @ p)
-    first = None
-    for k in range(n):
-        R, p, _ = lgvi_step(R, p, h)
-        d = energy_pend(R, p) - E0_3d
-        lo, hi = min(lo, d), max(hi, d)
-        pi3_err = max(pi3_err, abs(E3 @ (R @ p) - pi3_0))
-        if k == n // 60:
-            first = max(-lo, hi)
-    return max(-lo, hi), first, pi3_err, R, p
-
-
-NEWTON_ITS.clear()
-t0 = time.time()
-band_02, first_02, pi3_02, R_vi, p_vi = long_lgvi(0.02, T_HOUR)
-its_02 = list(NEWTON_ITS)
-band_01, _, _, _, _ = long_lgvi(0.01, 600.0)
-band_04, _, _, _, _ = long_lgvi(0.04, 600.0)
-NEWTON_ITS[:] = its_02
-dE_08, R_08, Om_08 = long_rk4(0.08, T_HOUR, 125)        # one sample every 10 s
-dE_02, R_02, Om_02 = long_rk4(0.02, T_HOUR, 500)
-print(f"  (hour-long runs: {time.time() - t0:.0f} s)")
-FULL = T_HOUR >= 3600.0
-ck.true("LGVI, one hour at h = 0.02: energy band no wider than in the first minute", band_02 < 1.02 * first_02 or not FULL, f"band {band_02:.4f} J, first minute {first_02:.4f} J")
-ck.true("LGVI: energy band scales as h^2", 3.7 < band_04 / band_02 < 4.3 and 3.7 < band_02 / band_01 < 4.3, f"ratios {band_04 / band_02:.2f}, {band_02 / band_01:.2f}")
-ck.true("LGVI, one hour: R stays on SO(3) to rounding", np.linalg.norm(R_vi.T @ R_vi - I3) < 1e-11, f"{np.linalg.norm(R_vi.T @ R_vi - I3):.1e}")
-ck.true("LGVI, one hour: e3 . R p conserved to rounding", pi3_02 < 1e-12, f"{pi3_02:.1e}")
-ck.true("RK4 (exponential update), one hour at h = 0.08: the energy drains away", dE_08[-1] < -5.0 or not FULL, f"{dE_08[-1]:.2f} J of {E0_3d - E_rest:.2f} J")
-ck.true("RK4 at h = 0.02 for one hour: drift is smaller than the LGVI band at the same step", abs(dE_02[-1]) < band_02, f"{dE_02[-1]:.4f} J vs band {band_02:.4f} J")
-ck.true("RK4 at h = 0.02: the drift is monotone", np.all(np.diff(dE_02) < 0))
-tilt_08 = np.degrees(np.arccos(np.clip(-E3 @ (R_08 @ -E3 * -1), -1, 1)))   # angle of R e3 from the vertical
-swing_08 = np.degrees(np.arccos(np.clip((R_08 @ rho_p) @ np.array([0, 0, -1.0]) / 0.4, -1, 1)))
-ck.record("hour", {"h_lgvi": 0.02, "h_rk4": 0.08, "T": T_HOUR, "E0_above_rest_J": float(E0_3d - E_rest)})
-ck.record("hour_lgvi_band_J", float(band_02))
-ck.record("hour_lgvi_band_first_minute_J", float(first_02))
-ck.record("hour_lgvi_band_h0.04_J", float(band_04))
-ck.record("hour_lgvi_band_h0.01_J", float(band_01))
-ck.record("hour_lgvi_orth", float(np.linalg.norm(R_vi.T @ R_vi - I3)))
-ck.record("hour_lgvi_pi3_err", float(pi3_02))
-ck.record("hour_rk4_h0.08_dE_J", float(dE_08[-1]))
-ck.record("hour_rk4_h0.08_dE_10min_J", float(dE_08[min(59, len(dE_08) - 1)]))
-ck.record("hour_rk4_h0.08_left_J", float(E0_3d - E_rest + dE_08[-1]))
-ck.record("hour_rk4_h0.08_swing_end_deg", float(swing_08))
-ck.record("hour_rk4_h0.08_pi3_change", float(E3 @ (R_08 @ J_p @ Om_08) - E3 @ (R0_p @ p0_p)))
-ck.record("hour_rk4_h0.02_dE_J", float(dE_02[-1]))
-ck.record("hour_rk4_h0.02_dE_1min_J", float(long_rk4(0.02, 60.0, 3000)[0][-1]))
-ck.true("RK4 at h = 0.08 ends in a steady tilted spin: energy flat over the last 10 minutes", abs(dE_08[-1] - dE_08[-60]) < 1e-3 or not FULL,
-        f"center of mass {swing_08:.1f} deg from straight down, change {abs(dE_08[-1] - dE_08[-60]):.1e} J")
-ck.record("hour_rk4_h0.08_dE_30min_J", float(dE_08[min(179, len(dE_08) - 1)]))
-ck.record("newton_iterations_max", int(max(NEWTON_ITS)))
-ck.true("Newton on the implicit equation: at most 8 iterations per step over the hour at h = 0.02", max(NEWTON_ITS) <= 8, f"mean {np.mean(NEWTON_ITS):.1f}, max {max(NEWTON_ITS)}")
-ck.record("newton_iterations_mean", float(np.mean(NEWTON_ITS)))
-
-# free rigid body: the book of Chapter 4
-J_b = np.diag([0.445e-3, 1.0225e-3, 1.4225e-3])
-Om0_b = 2 * np.pi * 2 * np.array([0.01, 1.0, 0.01])
-p0_b = J_b @ Om0_b
-
-
-def book_run(h, T):
-    R, p = I3.copy(), p0_b.copy()
-    n = int(round(T / h))
-    E0 = 0.5 * p @ np.linalg.solve(J_b, p)
-    mom = eband = 0.0
-    flips = []
-    prev = Om0_b[1]
-    for k in range(n):
-        R, p, Om = lgvi_step(R, p, h, J=J_b, torque=torque_none)
-        mom = max(mom, np.abs(R @ p - p0_b).max())
-        eband = max(eband, abs(0.5 * p @ np.linalg.solve(J_b, p) - E0))
-        w2 = p[1] / J_b[1, 1]
-        if prev > 0 >= w2 or prev < 0 <= w2:
-            flips.append((k + 1) * h)
-        prev = w2
-    return mom, eband, flips, E0, R
-
-
-mom_b, eb_b, flips_b, E0_b, R_b = book_run(0.01, 100.0)
-ck.true("free body: world-frame angular momentum R p conserved to rounding (10 000 steps)", mom_b < 1e-15 / 1e-3 * 1e-0, f"{mom_b:.1e} of {np.linalg.norm(p0_b):.1e}")
-ck.true("free body: the energy is conserved to rounding as well (Moser-Veselov)", eb_b / E0_b < 1e-10, f"relative {eb_b / E0_b:.1e}")
-ck.true("free body: the book still flips, at the times of Chapter 4", abs(flips_b[0] - 0.8805) < 0.02 and abs(flips_b[1] - flips_b[0] - 1.545) < 0.03,
-        f"first {flips_b[0]:.2f} s, then every {flips_b[1] - flips_b[0]:.2f} s")
-ck.record("book", {"h": 0.01, "T": 100.0, "E0_J": float(E0_b), "momentum_Nms": float(np.linalg.norm(p0_b))})
-ck.record("book_momentum_err", float(mom_b))
-ck.record("book_energy_band_rel", float(eb_b / E0_b))
-ck.record("book_first_flip_s", float(flips_b[0]))
-ck.record("book_flip_count_100s", len(flips_b))
-# coarse step: 25 steps per revolution, and the momentum still stays on its sphere and on a closed curve
-def book_coarse(h, n, method):
-    R, p = I3.copy(), p0_b.copy()
-    Om = Om0_b.copy()
-    out = []
-    for k in range(n):
-        if method == "lgvi":
-            R, p, _ = lgvi_step(R, p, h, J=J_b, torque=torque_none)
-        else:                                   # explicit Euler on Euler's equation
-            Om = Om + h * np.linalg.solve(J_b, -cross(Om, J_b @ Om))
-            p = J_b @ Om
-        out.append(p.copy())
-    return np.array(out)
-pc = book_coarse(0.02, 2000, "lgvi")
-E_c = 0.5 * np.einsum("ij,ij->i", pc, pc / np.diag(J_b))
-ck.true("free body at h = 0.02 (25 steps per turn): |p| constant to rounding, energy to rounding", np.abs(np.linalg.norm(pc, axis=1) - np.linalg.norm(p0_b)).max() < 1e-14
-        and np.abs(E_c / E0_b - 1).max() < 1e-10, f"energy error {np.abs(E_c / E0_b - 1).max():.1e}")
-pe = book_coarse(0.02, 150, "euler")
-ck.true("explicit Euler on Euler's equation at the same step: |p| grows", np.linalg.norm(pe[-1]) > 1.2 * np.linalg.norm(p0_b), f"x{np.linalg.norm(pe[-1]) / np.linalg.norm(p0_b):.1f} in 3 s")
-ck.record("book_coarse_energy_band_rel", float(np.abs(E_c / E0_b - 1).max()))
-ck.record("book_euler_momentum_growth_3s", float(np.linalg.norm(pe[-1]) / np.linalg.norm(p0_b)))
-
-# the explicit update of Siravuru (2019), eq. (5.36), on the same 3D pendulum
-def thesis_step(R, p, h, torque=torque_pend, J=J_p):
-    U = expm_so3(h * np.linalg.solve(J, p))
-    R1 = R @ U
-    return R1, U.T @ p + h * torque(R1)
-
-
-def thesis_run(h, T):
-    R, p = R0_p.copy(), p0_p.copy()
-    pi3_0 = E3 @ (R @ p)
-    pi3 = 0.0
-    for _ in range(int(round(T / h))):
-        R, p = thesis_step(R, p, h)
-        pi3 = max(pi3, abs(E3 @ (R @ p) - pi3_0))
-    return energy_pend(R, p) - E0_3d, pi3, np.linalg.norm(R.T @ R - I3)
-
-
-th_dE = {hh: thesis_run(hh, 60.0) for hh in (0.02, 0.01, 0.001)}
-ck.true("explicit exponential update: on SO(3) and e3 . R p conserved, to rounding", th_dE[0.02][2] < 1e-12 and th_dE[0.02][1] < 1e-12,
-        f"orth {th_dE[0.02][2]:.1e}, momentum {th_dE[0.02][1]:.1e}")
-ck.true("explicit exponential update: the energy of the spinning pendulum drifts, in proportion to h", th_dE[0.001][0] > 1.0 and 1.7 < th_dE[0.02][0] / th_dE[0.01][0] < 2.4,
-        f"+{th_dE[0.02][0]:.0f} J, +{th_dE[0.01][0]:.0f} J, +{th_dE[0.001][0]:.1f} J in 60 s at h = 0.02, 0.01, 0.001")
-ck.record("explicit_update_energy_gain_60s_J", {str(k): float(v[0]) for k, v in th_dE.items()})
-Om, dOm = rng.normal(size=3), rng.normal(size=3)
-rel = []
-for hh in (0.1, 0.01):
-    dF = (expm_so3(hh * (Om + 1e-6 * dOm)) - expm_so3(hh * (Om - 1e-6 * dOm))) / 2e-6
-    rel.append(np.linalg.norm(vee(dF @ expm_so3(hh * Om).T) - hh * dOm) / np.linalg.norm(hh * dOm))
-ck.true("d exp(h hat(Om)) = h hat(dOm) exp(h hat(Om)) holds only to first order in h", 8 < rel[0] / rel[1] < 12 and rel[0] > 1e-3, f"relative error {rel[0]:.3f} at h|Om| = {0.1 * np.linalg.norm(Om):.2f}")
-# free book, explicit exponential update: |p| exact, energy climbs to the largest value on the momentum sphere
-p_e = 0.0128 * np.array([0.5, 0.0, np.sqrt(0.75)])
-E_e = [0.5 * p_e @ (p_e / np.diag(J_b))]
-for _ in range(260):
-    p_e = expm_so3(0.02 * p_e / np.diag(J_b)).T @ p_e
-    E_e.append(0.5 * p_e @ (p_e / np.diag(J_b)))
-ck.true("free book, explicit exponential update at h = 0.02: |p| kept, energy rises at every step toward the spin about e1",
-        abs(np.linalg.norm(p_e) - 0.0128) < 1e-15 and np.all(np.diff(E_e) > -1e-18) and abs(p_e[0]) / 0.0128 > 0.999,
-        f"energy x{E_e[-1] / E_e[0]:.2f}, p along e1 to {abs(p_e[0]) / 0.0128:.5f}")
-ck.record("book_explicit_energy_ratio", float(E_e[-1] / E_e[0]))
-ck.record("hour_pi3_initial", float(E3 @ (R0_p @ p0_p)))
-# the same one-sided discrete Lagrangian with the implicit equation solved exactly: bounded
-def onesided_run(h, T):
-    R, p = R0_p.copy(), p0_p.copy()
-    band = 0.0
-    for _ in range(int(round(T / h))):
-        U = expm_so3(h * solve_step(p, h, J_p))
-        R = R @ U
-        p = U.T @ p + h * torque_pend(R)
-        band = max(band, abs(energy_pend(R, p) - E0_3d))
-    return band
-os_band = onesided_run(0.02, 60.0)
-ck.true("same update with the step rotation from the implicit equation: energy stays in a band", os_band < 0.5, f"band {os_band:.2f} J")
-ck.record("onesided_implicit_band_60s_J", float(os_band))
-
-# =========================================================================
-# 4. The spherical pendulum on S^2  (m = 1 kg, l = 1 m)
-m_s, l_s = 1.0, 1.0
-
-
-def Lh_s2(qa, qb, h):
-    return 0.5 * m_s * l_s**2 * (qb - qa) @ (qb - qa) / h - 0.5 * h * m_s * G * l_s * (E3 @ qa + E3 @ qb)
-
-
-def s2_step(q, p, h):
-    """Variational step on the sphere. p is the angular momentum about the pivot, world frame, p . q = 0."""
-    pb = p - 0.5 * h * m_s * G * l_s * cross(q, E3)          # half kick
-    w = pb * h / (m_s * l_s**2)                              # this is q_k x q_{k+1}
-    q1 = cross(w, q) + np.sqrt(1 - w @ w) * q
-    return q1, pb - 0.5 * h * m_s * G * l_s * cross(q1, E3)
-
-
-def s2_energy(q, p):
-    return 0.5 * p @ p / (m_s * l_s**2) + m_s * G * l_s * E3 @ q
-
-
-q0_s = np.array([np.sin(1.0), 0.0, -np.cos(1.0)])
-om0_s = cross(q0_s, np.array([0.0, 1.6, 0.0]))            # velocity q_dot = (0, 1.6, 0), tangent at q0
-p0_s = m_s * l_s**2 * om0_s
-h_s = 0.01
-qs, pss = [q0_s], [p0_s]
-for k in range(6):
-    q1, p1 = s2_step(qs[-1], pss[-1], h_s)
-    qs.append(q1)
-    pss.append(p1)
-
-
-def fd_s2(fun, q, e=1e-6):
-    """Slope of fun(exp(eps hat(xi)) q) in xi."""
-    return np.array([(fun(expm_so3(e * I3[i]) @ q) - fun(expm_so3(-e * I3[i]) @ q)) / (2 * e) for i in range(3)])
-
-
-worst = 0.0
-for k in range(1, 6):
-    g = fd_s2(lambda y: Lh_s2(qs[k - 1], y, h_s) + Lh_s2(y, qs[k + 1], h_s), qs[k])
-    worst = max(worst, np.abs(g - (g @ qs[k]) * qs[k]).max())
-ck.true("S2: action sum stationary under q_k -> exp(eps hat(xi)) q_k (finite differences)", worst < 1e-8, f"residual {worst:.1e}")
-k = 3
-ck.close("S2: p_k is minus the slope of L_h in its first slot", -fd_s2(lambda y: Lh_s2(y, qs[k + 1], h_s), qs[k]), pss[k], tol=1e-7)
-ck.close("S2: p_k+1 is the slope of L_h in its second slot", fd_s2(lambda y: Lh_s2(qs[k], y, h_s), qs[k + 1]), pss[k + 1], tol=1e-7)
-q, p = q0_s, p0_s
-E0s, pz0 = s2_energy(q, p), E3 @ p
-nrm = pz = bs = tang = 0.0
-for _ in range(100000):
-    q, p = s2_step(q, p, h_s)
-    nrm = max(nrm, abs(q @ q - 1))
-    pz = max(pz, abs(E3 @ p - pz0))
-    bs = max(bs, abs(s2_energy(q, p) - E0s))
-    tang = max(tang, abs(p @ q))
-ck.true("S2, 100 000 steps: |q| = 1, p . q = 0 and e3 . p conserved to rounding", nrm < 1e-12 and pz < 1e-11 and tang < 1e-12, f"{nrm:.1e}, {tang:.1e}, {pz:.1e}")
-ck.true("S2, 100 000 steps: energy in a band", bs < 2e-3, f"band {bs:.1e} J of {E0s + m_s * G * l_s:.2f} J above rest")
-ck.record("s2", {"h": h_s, "steps": 100000, "norm_err": float(nrm), "pz_err": float(pz), "energy_band_J": float(bs), "E0_above_rest_J": float(E0s + m_s * G * l_s)})
-# against the continuous model of Chapter 4 (geomech) over 2 s
-sp_par.update(m=m_s, l=l_s, g=G)
-def s2_accel(q, om):
-    return -(G / l_s) * cross(q, E3)
-worst = 0.0
-for _ in range(10):
-    qq = rng.normal(size=3)
-    qq /= np.linalg.norm(qq)
-    om = cross(qq, rng.normal(size=3))
-    a = accelerations(sp_mod, sp_layout.pack(q=qq, omega_q=om), np.zeros(3), sp_par)
-    worst = max(worst, np.abs(a - (a @ qq) * qq - s2_accel(qq, om)).max())
-ck.true("spherical pendulum: m l^2 om_dot = -m g l q x e3 equals the geomech model", worst < 1e-9, f"err {worst:.1e}")
-def s2_ref(T, h=1e-4):
-    q, om = q0_s.copy(), om0_s.copy()
-    f = lambda q, om: (cross(om, q), s2_accel(q, om))
-    for _ in range(int(round(T / h))):
-        k1 = f(q, om); k2 = f(q + h / 2 * k1[0], om + h / 2 * k1[1]); k3 = f(q + h / 2 * k2[0], om + h / 2 * k2[1]); k4 = f(q + h * k3[0], om + h * k3[1])
-        q = q + h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]); om = om + h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
-    return q
-q_ref = s2_ref(2.0)
-errs = []
-for hh in (0.02, 0.01):
-    q, p = q0_s, p0_s
-    for _ in range(int(round(2.0 / hh))):
-        q, p = s2_step(q, p, hh)
-    errs.append(np.linalg.norm(q - q_ref))
-ck.true("S2 variational step is second order", 3.6 < errs[0] / errs[1] < 4.4, f"error ratio {errs[0] / errs[1]:.2f}")
-
-# =========================================================================
-# 5. Collocation: orders on a scalar equation, and what entrywise interpolation does
-def defect_trap(xa, xb, h, f):
-    return xb - xa - 0.5 * h * (f(xa) + f(xb))
-
-
-def defect_hs(xa, xb, h, f):
-    xm = 0.5 * (xa + xb) + h / 8 * (f(xa) - f(xb))
-    return xb - xa - h / 6 * (f(xa) + 4 * f(xm) + f(xb))
-
-
-f_log = lambda x: x * (1 - x)                    # x_dot = x (1 - x), exact solution known
-x_log = lambda t: 1 / (1 + 9 * np.exp(-t))       # x(0) = 0.1
-d_tr = [abs(defect_trap(x_log(3.0), x_log(3.0 + hh), hh, f_log)) for hh in (0.2, 0.1)]
-d_hs = [abs(defect_hs(x_log(3.0), x_log(3.0 + hh), hh, f_log)) for hh in (0.2, 0.1)]
-ck.true("trapezoidal defect of the exact solution is O(h^3)", 6.5 < d_tr[0] / d_tr[1] < 9, f"ratio {d_tr[0] / d_tr[1]:.2f}")
-ck.true("Hermite-Simpson defect of the exact solution is O(h^5)", 28 < d_hs[0] / d_hs[1] < 36, f"ratio {d_hs[0] / d_hs[1]:.2f}")
-ck.record("collocation_defect_h0.1", {"trapezoid": float(d_tr[1]), "hermite_simpson": float(d_hs[1])})
-# cubic through the knots with the right slopes: its midpoint is the Hermite-Simpson midpoint
-xa, xb, hh = 0.3, 0.9, 0.5
-fa, fb = f_log(xa), f_log(xb)
-c = np.linalg.solve(np.array([[1, 0, 0, 0], [0, 1, 0, 0], [1, hh, hh**2, hh**3], [0, 1, 2 * hh, 3 * hh**2]]), [xa, fa, xb, fb])
-ck.close("Hermite cubic at the midpoint: (xa + xb)/2 + h (fa - fb)/8", np.polyval(c[::-1], hh / 2), 0.5 * (xa + xb) + hh / 8 * (fa - fb), tol=1e-12)
-ck.close("slope of the Hermite cubic at the midpoint: 3 (xb - xa)/(2h) - (fa + fb)/4", np.polyval(np.polyder(c[::-1]), hh / 2), 1.5 * (xb - xa) / hh - 0.25 * (fa + fb), tol=1e-12)
-# midpoint of two attitudes, taken entrywise
-for deg in (30.0, 90.0):
-    Ra = random_rotation(rng)
-    Rb = Ra @ expm_so3(np.radians(deg) * np.array([0.6, 0.0, 0.8]))
-    Mid = 0.5 * (Ra + Rb)
-    sv = np.linalg.svd(Mid, compute_uv=False)
-    ck.close(f"entrywise midpoint of attitudes {deg:.0f} deg apart: singular values 1, cos, cos of half the angle", np.sort(sv), np.sort([1, np.cos(np.radians(deg) / 2)] * 1 + [np.cos(np.radians(deg) / 2)]), tol=1e-12)
-    ck.record(f"midpoint_det_{deg:.0f}deg", float(np.linalg.det(Mid)))
-qa, qb = np.array([1.0, 0, 0]), np.array([0, 1.0, 0])
-ck.close("midpoint of two directions 90 deg apart has length cos 45 deg", np.linalg.norm(0.5 * (qa + qb)), np.cos(np.pi / 4), tol=1e-14)
-ck.record("midpoint_direction_length_90deg", float(np.cos(np.pi / 4)))
-# an entrywise trapezoidal step: R_{k+1} (I - h/2 hat(Om1)) = R_k (I + h/2 hat(Om0))
-Om_a, Om_b, hh = np.array([0.0, 0.0, 2.0]), np.array([1.5, 0.0, 2.0]), 0.1
-R1 = (I3 + 0.5 * hh * hat(Om_a)) @ np.linalg.inv(I3 - 0.5 * hh * hat(Om_b))
-R1c = (I3 + 0.5 * hh * hat(Om_a)) @ np.linalg.inv(I3 - 0.5 * hh * hat(Om_a))
-ck.true("entrywise trapezoid: a rotation only if the two rates agree (then it is the Cayley map)", np.linalg.norm(R1c.T @ R1c - I3) < 1e-14 and np.linalg.norm(R1.T @ R1 - I3) > 1e-3,
-        f"|R'R - I| = {np.linalg.norm(R1.T @ R1 - I3):.1e} when they differ")
-
-# =========================================================================
-# 6. A reorientation transcribed three ways and solved with SLSQP
-J_o = J_p
-Jbar_o = Jbar_p
-N_o, tf_o = 20, 2.0
-h_o = tf_o / N_o
-TAU_MAX = 0.5
-axis_o = np.array([1.0, 1.0, 1.0]) / np.sqrt(3)
-ang_o = np.radians(150.0)
-Rf_o = expm_so3(ang_o * axis_o)
-
-
-def cost_tau(tau):
-    """Trapezoidal sum of |tau|^2 / 2."""
-    wgt = np.full(N_o + 1, h_o)
-    wgt[0] = wgt[-1] = h_o / 2
-    return 0.5 * np.sum(wgt[:, None] * tau**2)
-
-
-def replay(tau, n_sub=200):
-    """Fly the torques, linear between knots, with a fine RK4. Returns attitudes and rates at the knots."""
-    R, Om = I3.copy(), np.zeros(3)
-    Rk, Ok = [R.copy()], [Om.copy()]
-    hs = h_o / n_sub
-    for k in range(N_o):
-        for j in range(n_sub):
-            def f(th_, Om_, s):
-                tq = tau[k] + (tau[k + 1] - tau[k]) * (j + s) / n_sub
-                return dexpinv(th_, Om_), J_inv @ (tq - cross(Om_, J_o @ Om_))
-            z = np.zeros(3)
-            k1 = f(z, Om, 0.0)
-            k2 = f(hs / 2 * k1[0], Om + hs / 2 * k1[1], 0.5)
-            k3 = f(hs / 2 * k2[0], Om + hs / 2 * k2[1], 0.5)
-            k4 = f(hs * k3[0], Om + hs * k3[1], 1.0)
-            R = R @ expm_so3(hs / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]))
-            Om = Om + hs / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1])
-        Rk.append(R.copy())
-        Ok.append(Om.copy())
-    return np.array(Rk), np.array(Ok)
-
-
-def euler_rhs(Om, tau):
-    return tau - cross(Om, J_o @ Om)
-
-
-# initial guess shared by all: constant-rate turn along the geodesic, zero torque
-s_guess = np.linspace(0, 1, N_o + 1)
-eta_guess = np.outer(s_guess, ang_o * axis_o)
-Om_guess_knot = np.tile(ang_o * axis_o / tf_o, (N_o + 1, 1))
-Om_guess_knot[0] = Om_guess_knot[-1] = 0
-solutions = {}
-
-# --- (a) trapezoidal collocation in one exponential chart: R_k = exp(hat(eta_k))
-def unpack_chart(z):
-    z = z.reshape(N_o + 1, 9)
-    return z[:, :3], z[:, 3:6], z[:, 6:]
-
-
-def make_chart(exact):
-    def cons(z):
-        eta, Om, tau = unpack_chart(z)
-        ed = np.array([dexpinv(eta[k], Om[k]) if exact else Om[k] for k in range(N_o + 1)])
-        fd = np.array([euler_rhs(Om[k], tau[k]) for k in range(N_o + 1)])
-        c = [eta[1:] - eta[:-1] - 0.5 * h_o * (ed[1:] + ed[:-1]), (Om[1:] - Om[:-1]) @ J_o - 0.5 * h_o * (fd[1:] + fd[:-1]),
-             eta[:1], Om[:1], Om[-1:], log_so3(Rf_o.T @ expm_so3(eta[-1]))[None]]
-        return np.concatenate([a.ravel() for a in c])
-    return cons
-
-
-def solve(name, cons, z0, tau_of, nvar):
-    t0 = time.time()
-    bounds = [(None, None)] * nvar
-    for i in tau_of(np.arange(nvar)).ravel():
-        bounds[int(i)] = (-TAU_MAX, TAU_MAX)
-    res = minimize(lambda z: cost_tau(tau_of(z)), z0, method="SLSQP", constraints=[{"type": "eq", "fun": cons}], bounds=bounds,
-                   options={"maxiter": 500, "ftol": 1e-10})
-    solutions[name] = dict(res=res, time=time.time() - t0, cons=float(np.abs(cons(res.x)).max()), tau=tau_of(res.x).copy())
+        dth = rng.normal(size=(N, 3)) * np.radians(ang_deg)
+    R = sc.R[0] @ exp_so3_b(dth)
+    v = sc.v[0] + rng.normal(size=(N, 3)) * sig_v
+    x = sc.x[0] + rng.normal(size=(N, 3)) * sig_x
+    return R, v, x
+
+
+def sigma0_std(N, ang_deg, sig_v, sig_x):
+    d = np.concatenate([np.full(3, sig_v**2), np.full(3, sig_x**2), np.full(3, np.radians(ang_deg)**2)])
+    return np.tile(np.diag(d), (N, 1, 1))
+
+
+def run_filters(sc, rng, N, ang_deg, sig_v, sig_x, which=("inv", "std"), fixed_angle=False,
+                cov_deg=None, keep=False, side="left"):
+    """Monte Carlo of the right-invariant EKF and the conventional EKF on one scenario.
+
+    Both filters get the same initial estimate, the same initial covariance (written in
+    each filter's own error coordinates) and the same noisy readings.
+    Returns, per filter, arrays over (step, run): attitude error [rad], position error,
+    velocity error, and the normalized estimation error squared (NEES).
+    """
+    h = sc.h
+    R0, v0, x0 = initial_estimates(sc, rng, N, ang_deg, sig_v, sig_x, fixed_angle)
+    S0 = sigma0_std(N, cov_deg or ang_deg, sig_v, sig_x)
+    Qd = np.zeros((9, 9))
+    Qd[0:3, 0:3] = np.eye(3) * (sc.sig_a * h) ** 2
+    Qd[6:9, 6:9] = np.eye(3) * (sc.sig_g * h) ** 2
+    Ny = np.eye(3 * len(sc.landmarks)) * sc.sig_y**2
+    Phi = Phi_right(h)
+    Cy = np.concatenate([np.hstack([np.zeros((3, 3)), np.eye(3), -hat(p)]) for p in sc.landmarks])
+    I9 = np.eye(9)
+    st = {}
+    if "inv" in which:
+        T0 = Ad_b(R0, [v0, x0])                      # chi = T delta at the estimate
+        T0[:, 0:3, 0:3] = np.eye(3)
+        T0[:, 3:6, 3:6] = np.eye(3)
+        st["inv"] = [R0.copy(), v0.copy(), x0.copy(), T0 @ S0 @ np.swapaxes(T0, 1, 2)]
+    if "std" in which:
+        st["std"] = [R0.copy(), v0.copy(), x0.copy(), S0.copy()]
+    out = {f: dict(att=[], pos=[], vel=[], nees=[]) for f in st}
+    hist = {f: [] for f in st} if keep else None
+    gn = rng.normal(size=(sc.n, N, 3)) * sc.sig_g
+    an = rng.normal(size=(sc.n, N, 3)) * sc.sig_a
+    L = len(sc.landmarks)
+
+    def log_state(k):
+        Rt, vt, xt = sc.R[k], sc.v[k], sc.x[k]
+        for f, (R, v, x, S) in st.items():
+            ER = R @ Rt.T
+            out[f]["att"].append(angle_b(ER))
+            out[f]["pos"].append(np.linalg.norm(x - xt, axis=1))
+            out[f]["vel"].append(np.linalg.norm(v - vt, axis=1))
+            if f == "inv":
+                w = log_so3_b(ER)
+                Ji = np.linalg.inv(jl_b(w))
+                e = np.concatenate([np.einsum("nij,nj->ni", Ji, v - ER @ vt),
+                                    np.einsum("nij,nj->ni", Ji, x - ER @ xt), w], axis=1)
+            else:
+                e = np.concatenate([v - vt, x - xt, log_so3_b(Rt.T @ R)], axis=1)
+            out[f]["nees"].append(np.einsum("ni,ni->n", e, np.linalg.solve(S, e[..., None])[..., 0]) / 9)
+            if keep:
+                hist[f].append((R.copy(), v.copy(), x.copy(), S.copy()))
+
+    log_state(0)
+    for k in range(sc.n):
+        Om = sc.Om[k] + gn[k]
+        a_s = sc.a_s[k] + an[k]
+        if "inv" in st:
+            R, v, x, S = st["inv"]
+            Ad = Ad_b(R, [v, x])
+            S = Phi @ (S + Ad @ Qd @ np.swapaxes(Ad, 1, 2)) @ Phi.T
+            R, v, x = imu_step(R, v, x, Om, a_s, h)
+            st["inv"] = [R, v, x, S]
+        if "std" in st:
+            R, v, x, S = st["std"]
+            F = np.tile(I9, (N, 1, 1))
+            Ra = -R @ hat_b(a_s)
+            F[:, 0:3, 6:9] = Ra * h
+            F[:, 3:6, 0:3] = np.eye(3) * h
+            F[:, 3:6, 6:9] = Ra * (h * h / 2)
+            F[:, 6:9, 6:9] = exp_so3_b(-Om * h)
+            Gn = np.zeros((N, 9, 9))
+            Gn[:, 0:3, 0:3] = R
+            Gn[:, 6:9, 6:9] = np.eye(3)
+            S = F @ (S + Gn @ Qd @ np.swapaxes(Gn, 1, 2)) @ np.swapaxes(F, 1, 2)
+            R, v, x = imu_step(R, v, x, Om, a_s, h)
+            st["std"] = [R, v, x, S]
+        if (k + 1) % sc.every == 0:
+            y = sc.meas(k + 1)[None] + rng.normal(size=(N, L, 3)) * sc.sig_y        # (N, L, 3)
+            if "inv" in st:
+                R, v, x, S = st["inv"]
+                yt = (np.einsum("nij,nlj->nli", R, y) + x[:, None, :] - sc.landmarks).reshape(N, -1)
+                Nr = Ny                                   # isotropic noise: R Ny R^T = Ny
+                Sy = Cy @ S @ Cy.T + Nr
+                Kt = np.swapaxes(np.linalg.solve(Sy, Cy @ S), 1, 2)
+                d = -np.einsum("nij,nj->ni", Kt, yt)
+                E = exp_so3_b(d[:, 6:9])
+                J = jl_b(d[:, 6:9])
+                if side == "left":                        # exp(d^) Xhat: the side of the error
+                    v = np.einsum("nij,nj->ni", E, v) + np.einsum("nij,nj->ni", J, d[:, 0:3])
+                    x = np.einsum("nij,nj->ni", E, x) + np.einsum("nij,nj->ni", J, d[:, 3:6])
+                    R = E @ R
+                else:                                     # Xhat exp(d^): the wrong side (Pitfall)
+                    v = v + np.einsum("nij,njk,nk->ni", R, J, d[:, 0:3])
+                    x = x + np.einsum("nij,njk,nk->ni", R, J, d[:, 3:6])
+                    R = R @ E
+                IK = I9 - Kt @ Cy
+                S = IK @ S @ np.swapaxes(IK, 1, 2) + Kt @ Nr @ np.swapaxes(Kt, 1, 2)
+                st["inv"] = [R, v, x, S]
+            if "std" in st:
+                R, v, x, S = st["std"]
+                yh = np.einsum("nji,nlj->nli", R, sc.landmarks[None] - x[:, None, :])   # R^T (p - x)
+                yt = (yh - y).reshape(N, -1)
+                H = np.zeros((N, 3 * L, 9))
+                for i in range(L):
+                    H[:, 3 * i:3 * i + 3, 3:6] = -np.swapaxes(R, 1, 2)
+                    H[:, 3 * i:3 * i + 3, 6:9] = hat_b(yh[:, i])
+                Sy = H @ S @ np.swapaxes(H, 1, 2) + Ny
+                Kt = np.swapaxes(np.linalg.solve(Sy, H @ S), 1, 2)
+                d = -np.einsum("nij,nj->ni", Kt, yt)
+                v = v + d[:, 0:3]
+                x = x + d[:, 3:6]
+                R = R @ exp_so3_b(d[:, 6:9])
+                IK = I9 - Kt @ H
+                S = IK @ S @ np.swapaxes(IK, 1, 2) + Kt @ Ny @ np.swapaxes(Kt, 1, 2)
+                st["std"] = [R, v, x, S]
+        log_state(k + 1)
+    res = {f: {key: np.array(val) for key, val in o.items()} for f, o in out.items()}
+    if keep:
+        res["hist"] = hist
     return res
 
 
-z0_chart = np.concatenate([eta_guess, Om_guess_knot, np.zeros((N_o + 1, 3))], axis=1).ravel()
-tau_chart = lambda z: z.reshape(N_o + 1, 9)[:, 6:]
-res_a = solve("chart", make_chart(True), z0_chart, tau_chart, z0_chart.size)
-res_a1 = solve("chart_first_order", make_chart(False), z0_chart, tau_chart, z0_chart.size)
+# ------------------------------------------------------- heading on the circle
+def compass_demo(seed=3, T=12.0, h=0.02, every=10, sig_g=np.radians(0.5), sig_y=np.radians(3.0)):
+    """A gyroscope and a compass. Truth crosses the wrap at 180 degrees.
 
-# --- (b) entrywise trapezoid on the nine entries of R
-def cons_flat(z):
-    z = z.reshape(N_o + 1, 15)
-    R, Om, tau = z[:, :9].reshape(-1, 3, 3), z[:, 9:12], z[:, 12:]
-    Rd = np.array([R[k] @ hat(Om[k]) for k in range(N_o + 1)])
-    fd = np.array([euler_rhs(Om[k], tau[k]) for k in range(N_o + 1)])
-    c = [R[1:] - R[:-1] - 0.5 * h_o * (Rd[1:] + Rd[:-1]), (Om[1:] - Om[:-1]) @ J_o - 0.5 * h_o * (fd[1:] + fd[:-1]),
-         R[0] - I3, Om[:1], Om[-1:], R[-1] - Rf_o]
-    return np.concatenate([a.ravel() for a in c])
-
-
-R_guess = np.array([expm_so3(e) for e in eta_guess])
-z0_flat = np.concatenate([R_guess.reshape(N_o + 1, 9), Om_guess_knot, np.zeros((N_o + 1, 3))], axis=1).ravel()
-tau_flat = lambda z: z.reshape(N_o + 1, 15)[:, 12:]
-res_b = solve("entrywise", cons_flat, z0_flat, tau_flat, z0_flat.size)
-
-# --- (c) variational: unknowns are the step velocities Omega_k and the torques
-def unpack_vi(z):
-    return z[:3 * N_o].reshape(N_o, 3), z[3 * N_o:].reshape(N_o + 1, 3)
-
-
-def vi_rollout(Om):
-    R = [I3]
-    for k in range(N_o):
-        R.append(R[-1] @ expm_so3(h_o * Om[k]))
-    return R
+    Returns time, true heading, and the estimates of the filter that subtracts
+    and of the filter that takes the logarithm on the circle (wraps).
+    """
+    rng = np.random.default_rng(seed)
+    n = int(round(T / h))
+    rate = np.radians(4.0)
+    t = np.arange(n + 1) * h
+    truth = np.radians(170.0) + rate * t
+    est = {"subtract": truth[0], "wrap": truth[0]}
+    var = {"subtract": sig_y**2, "wrap": sig_y**2}
+    hist = {f: [est[f]] for f in est}
+    for k in range(n):
+        om = rate + rng.normal() * sig_g
+        y = wrap(truth[k + 1] + rng.normal() * sig_y) if (k + 1) % every == 0 else None
+        for f in est:
+            est[f] += om * h
+            var[f] += (sig_g * h) ** 2
+            if y is not None:
+                innov = est[f] - y if f == "subtract" else wrap(est[f] - y)
+                gain = var[f] / (var[f] + sig_y**2)
+                est[f] -= gain * innov
+                var[f] *= 1 - gain
+            hist[f].append(est[f])
+    return t, truth, {f: np.array(v) for f, v in hist.items()}
 
 
-def cons_vi(z):
-    Om, tau = unpack_vi(z)
-    R = vi_rollout(Om)
-    gk = np.array([step_momentum(Om[k], h_o, J_o) for k in range(N_o)])
-    c = [gk[0] - 0.5 * h_o * tau[0]]                                            # p_0 = 0
-    for k in range(1, N_o):
-        c.append(gk[k] - (R[k - 1].T @ R[k]).T @ gk[k - 1] - h_o * tau[k])      # discrete Euler-Lagrange at knot k
-    c.append((R[N_o - 1].T @ R[N_o]).T @ gk[N_o - 1] + 0.5 * h_o * tau[N_o])    # p_N = 0
-    c.append(log_so3(Rf_o.T @ R[N_o]))
-    return np.concatenate(c)
+# ---------------------------------------------------- dead reckoning on SE(2)
+def se2_exp(z):
+    """exp of z = (V1, V2, Om) (N, 3) as (theta, x, y) increments in the body frame."""
+    th = z[:, 2]
+    small = np.abs(th) < 1e-9
+    ths = np.where(small, 1.0, th)
+    a = np.where(small, 1 - th**2 / 6, np.sin(ths) / ths)
+    b = np.where(small, th / 2, (1 - np.cos(ths)) / ths)
+    return th, a * z[:, 0] - b * z[:, 1], b * z[:, 0] + a * z[:, 1]
 
 
-z0_vi = np.concatenate([np.tile(ang_o * axis_o / tf_o, (N_o, 1)).ravel(), np.zeros(3 * (N_o + 1))])
-tau_vi = lambda z: z[3 * N_o:].reshape(N_o + 1, 3)
-res_c = solve("variational", cons_vi, z0_vi, tau_vi, z0_vi.size)
+def se2_log(th, x, y):
+    th = wrap(th)
+    small = np.abs(th) < 1e-9
+    ths = np.where(small, 1.0, th)
+    a = np.where(small, 1 - th**2 / 6, np.sin(ths) / ths)
+    b = np.where(small, th / 2, (1 - np.cos(ths)) / ths)
+    det = a * a + b * b
+    return np.stack([(a * x + b * y) / det, (-b * x + a * y) / det, th], -1)
 
-for name in ("chart", "chart_first_order", "entrywise", "variational"):
-    s = solutions[name]
-    ck.true(f"optimization ({name}): SLSQP converged, constraints satisfied", s["res"].success and s["cons"] < 1e-7,
-            f"{s['res'].nit} iterations, {s['time']:.1f} s, residual {s['cons']:.1e}, cost {s['res'].fun:.4f}")
-    Rk, Ok = replay(s["tau"])
-    s["replay_R"], s["replay_Om"] = Rk, Ok
-    s["end_angle_deg"] = float(np.degrees(angle_between(Rk[-1], Rf_o)))
-    s["end_rate"] = float(np.linalg.norm(Ok[-1]))
-    s["bound_active"] = int(np.sum(np.abs(np.abs(s["tau"]) - TAU_MAX) < 1e-6))
 
-# the entrywise transcription has dependent constraints at its solution
-def num_jac(fun, z, e=1e-6):
-    f0 = fun(z)
-    Jm = np.empty((f0.size, z.size))
-    for i in range(z.size):
-        d = np.zeros(z.size)
-        d[i] = e
-        Jm[:, i] = (fun(z + d) - fun(z - d)) / (2 * e)
-    return Jm
-sv_flat = np.linalg.svd(num_jac(cons_flat, res_b.x), compute_uv=False)
-sv_vi = np.linalg.svd(num_jac(cons_vi, res_c.x), compute_uv=False)
-n_dep = int(np.sum(sv_flat < 1e-6 * sv_flat[0]))
-ck.true("entrywise transcription: some equality constraints are dependent at the solution; variational: none", n_dep > 0 and sv_vi.min() > 1e-6 * sv_vi[0],
-        f"{n_dep} of {sv_flat.size} dependent; variational smallest/largest singular value {sv_vi.min() / sv_vi[0]:.1e}")
-ck.record("opt_entrywise_dependent_constraints", [n_dep, int(sv_flat.size)])
-# knot attitudes of each transcription
-eta_a, Om_a_sol, _ = unpack_chart(res_a.x)
-solutions["chart"]["R"] = np.array([expm_so3(e) for e in eta_a])
-solutions["chart_first_order"]["R"] = np.array([expm_so3(e) for e in unpack_chart(res_a1.x)[0]])
-solutions["entrywise"]["R"] = res_b.x.reshape(N_o + 1, 15)[:, :9].reshape(-1, 3, 3)
-Om_c_sol, tau_c_sol = unpack_vi(res_c.x)
-solutions["variational"]["R"] = np.array(vi_rollout(Om_c_sol))
-for name, s in solutions.items():
-    s["orth"] = float(max(np.linalg.norm(R.T @ R - I3) for R in s["R"]))
-    if name == "entrywise":
-        s["knot_mismatch_deg"] = float(max(np.degrees(np.linalg.norm(vee(Ra.T @ Rb - Rb.T @ Ra) / 2)) for Ra, Rb in zip(s["R"], s["replay_R"])))
-    else:
-        s["knot_mismatch_deg"] = float(max(np.degrees(angle_between(Ra, Rb)) for Ra, Rb in zip(s["R"], s["replay_R"])))
+def se2_mul(p1, p2):
+    th1, x1, y1 = p1
+    th2, x2, y2 = p2
+    c, s = np.cos(th1), np.sin(th1)
+    return th1 + th2, x1 + c * x2 - s * y2, y1 + s * x2 + c * y2
 
-# momentum and energy bookkeeping of the variational solution
-p_knots = [np.zeros(3)]
-Rv = solutions["variational"]["R"]
-for k in range(N_o):
-    p_knots.append((Rv[k].T @ Rv[k + 1]).T @ (p_knots[-1] + 0.5 * h_o * tau_c_sol[k]) + 0.5 * h_o * tau_c_sol[k + 1])
-p_knots = np.array(p_knots)
-ck.true("variational solution: momentum returns to zero at the end", np.abs(p_knots[-1]).max() < 1e-8, f"{np.abs(p_knots[-1]).max():.1e}")
-# discrete momentum balance in the world frame: R_N p_N - R_0 p_0 = sum of trapezoid impulses R_k tau_k
-imp = sum((h_o if 0 < k < N_o else h_o / 2) * Rv[k] @ tau_c_sol[k] for k in range(N_o + 1))
-ck.close("variational solution: world-frame momentum change equals the summed impulses R_k tau_k h, exactly", Rv[-1] @ p_knots[-1] - imp, 0, tol=1e-9)
-E_vi = 0.5 * np.einsum("ij,ij->i", p_knots, p_knots / np.diag(J_o))
-Rr, Or = solutions["variational"]["replay_R"], solutions["variational"]["replay_Om"]
-E_rep = 0.5 * np.einsum("ij,ij->i", Or @ J_o, Or)
-solutions["variational"]["energy_gap_J"] = float(np.abs(E_vi - E_rep).max())
-E_ch = 0.5 * np.einsum("ij,ij->i", Om_a_sol @ J_o, Om_a_sol)
-Or_a = solutions["chart"]["replay_Om"]
-solutions["chart"]["energy_gap_J"] = float(np.abs(E_ch - 0.5 * np.einsum("ij,ij->i", Or_a @ J_o, Or_a)).max())
-ck.record("opt", {"N": N_o, "h": h_o, "tf": tf_o, "tau_max": TAU_MAX, "angle_deg": 150.0, "peak_energy_J": float(E_rep.max()),
-                  "peak_rate_rad_s": float(np.linalg.norm(Or, axis=1).max())})
-for name, s in solutions.items():
-    ck.record(f"opt_{name}", {"iterations": int(s["res"].nit), "variables": int(s["res"].x.size), "cost": float(s["res"].fun),
-                              "constraint_residual": s["cons"], "orth_knots": s["orth"], "end_angle_deg": s["end_angle_deg"], "end_rate_rad_s": s["end_rate"],
-                              "knot_mismatch_deg": s["knot_mismatch_deg"], "bound_active_components": s["bound_active"],
-                              "energy_gap_J": s.get("energy_gap_J")})
-ck.true("the torque bound is active in every solution", all(s["bound_active"] > 0 for s in solutions.values()), str({k: v["bound_active"] for k, v in solutions.items()}))
-ck.true("chart and variational transcriptions: knot attitudes are rotations to rounding", solutions["chart"]["orth"] < 1e-12 and solutions["variational"]["orth"] < 1e-12)
-ck.true("entrywise transcription: knot matrices are not rotations", solutions["entrywise"]["orth"] > 1e-3, f"max |R'R - I| = {solutions['entrywise']['orth']:.3f}")
-ck.true("replayed with a fine integrator, exact-chart and variational plans both miss the target by under two degrees",
-        solutions["chart"]["end_angle_deg"] < 2.0 and solutions["variational"]["end_angle_deg"] < 2.0,
-        f"chart {solutions['chart']['end_angle_deg']:.3f} deg, variational {solutions['variational']['end_angle_deg']:.3f} deg")
-ck.true("the first-order chart (eta_dot = Omega) misses by much more", solutions["chart_first_order"]["end_angle_deg"] > 5 * solutions["chart"]["end_angle_deg"],
-        f"{solutions['chart_first_order']['end_angle_deg']:.1f} deg")
-# the chart has an edge: dexp is singular at |eta| = 2 pi
-def dexp_mat(th):
-    return np.linalg.inv(np.column_stack([dexpinv(th, I3[i]) for i in range(3)]))
-sv = np.linalg.svd(dexp_mat((2 * np.pi - 1e-3) * axis_o), compute_uv=False)
-ck.true("exponential chart: its Jacobian loses rank as |eta| reaches a full turn", sv.min() < 1e-3, f"smallest singular value {sv.min():.1e}")
-np.savez(os.path.join(os.path.dirname(__file__), "ch12_opt.npz"), **{f"tau_{k}": v["tau"] for k, v in solutions.items()},
-         **{f"R_{k}": v["R"] for k, v in solutions.items()})
 
-ck.record("geomech_check_eom", geomech_errors)
-ck.finish()
+def se2_inv(p):
+    th, x, y = p
+    c, s = np.cos(th), np.sin(th)
+    return -th, -(c * x + s * y), -(-s * x + c * y)
+
+
+def se2_Ad(th, x, y):
+    """Adjoint on (V1, V2, Om) of the pose (th, x, y)."""
+    c, s = np.cos(th), np.sin(th)
+    return np.array([[c, -s, y], [s, c, -x], [0, 0, 1.0]])
+
+
+def banana(N=4000, seed=5, T=10.0, h=0.1, speed=1.0, turn=0.0,
+           sig_V=0.05, sig_Om=0.12, sig0=(0.0, 0.0, 0.0), noisy=True):
+    """Dead reckoning of a planar robot: X_{k+1} = X_k exp((zeta + n_k) h).
+
+    Returns the sample poses at every step, the noise-free pose, the logarithm
+    chi = log(Xbar^{-1} X) of every sample and the covariance propagated by the
+    linear equation of the left-invariant error.
+    """
+    rng = np.random.default_rng(seed)
+    n = int(round(T / h))
+    zeta = np.array([speed, 0.0, turn])
+    chi0 = rng.normal(size=(N, 3)) * np.asarray(sig0)
+    X = se2_exp(chi0)
+    Xbar = (np.zeros(1), np.zeros(1), np.zeros(1))
+    S = np.diag(np.asarray(sig0, float) ** 2)
+    Qd = np.diag([sig_V**2, (0.2 * sig_V) ** 2, sig_Om**2]) * h if noisy else np.zeros((3, 3))
+    step_bar = se2_exp(zeta[None] * h)
+    Phi = se2_Ad(*[c[0] for c in se2_inv(step_bar)])        # Ad of exp(-zeta h)
+    poses, chis, covs, bars = [], [], [], []
+    for k in range(n + 1):
+        poses.append(np.stack(X, -1))
+        bars.append(np.array([c[0] for c in Xbar]))
+        chis.append(se2_log(*se2_mul(se2_inv(Xbar), X)))
+        covs.append(S.copy())
+        if k == n:
+            break
+        noise = rng.multivariate_normal(np.zeros(3), Qd / h**2, size=N) if noisy else np.zeros((N, 3))
+        X = se2_mul(X, se2_exp((zeta[None] + noise) * h))
+        Xbar = se2_mul(Xbar, step_bar)
+        S = Phi @ S @ Phi.T + Qd
+    return dict(poses=np.array(poses), bar=np.array(bars), chi=np.array(chis), cov=np.array(covs),
+                h=h, Phi=Phi)
+
+
+def skewness(x):
+    x = x - x.mean()
+    return float(np.mean(x**3) / np.mean(x**2) ** 1.5)
+
+
+# ------------------------------------------- contact-aided filter (simplified)
+def contact_demo(N=100, seed=11, T=6.0, h=0.005, sig_g=0.002, sig_a=0.04, sig_c=0.05, sig_y=0.01,
+                 tilt_deg=20.0, yaw_deg=30.0, sig_v=1.0, sig_x=0.1):
+    """A body with an IMU standing on one fixed contact point: a simplified demonstration.
+
+    State [R v x x_c] in SE_3(3), algebra order (v, x, c, R). The measurement is the
+    contact point seen from the body, y = R^T (x_c - x) + noise, as leg kinematics gives it.
+    Returns time and, per run, tilt error, yaw error, velocity error and position error.
+    """
+    rng = np.random.default_rng(seed)
+    n = int(round(T / h))
+    t = np.arange(n + 1) * h
+    pos = np.stack([0.10 * np.sin(2.0 * t), 0.06 * np.sin(3.1 * t), 0.90 + 0.04 * np.sin(4.2 * t)], -1)
+    vel = np.stack([0.20 * np.cos(2.0 * t), 0.186 * np.cos(3.1 * t), 0.168 * np.cos(4.2 * t)], -1)
+    acc = np.stack([-0.40 * np.sin(2.0 * t), -0.5766 * np.sin(3.1 * t), -0.7056 * np.sin(4.2 * t)], -1)
+    Rs = exp_so3_b(np.stack([0.15 * np.sin(1.7 * t), 0.20 * np.sin(2.3 * t), 0.10 * np.sin(1.1 * t)], -1))
+    Om = np.array([log_so3(Rs[k].T @ Rs[k + 1]) / h for k in range(n)])
+    a_s = np.einsum("kji,kj->ki", Rs[:-1], acc[:-1] + G * E3)
+    foot = np.array([0.05, -0.12, 0.0])
+    Rt, vt, xt = Rs[0], vel[0], pos[0]
+    # initial errors, drawn in right-invariant coordinates: tilt, yaw, velocity, positions
+    chi0 = np.zeros((N, 12))
+    chi0[:, 0:3] = rng.normal(size=(N, 3)) * sig_v
+    chi0[:, 3:6] = rng.normal(size=(N, 3)) * sig_x
+    chi0[:, 6:9] = rng.normal(size=(N, 3)) * sig_x
+    ax = rng.normal(size=(N, 2))
+    ax /= np.linalg.norm(ax, axis=1, keepdims=True)
+    chi0[:, 9:11] = ax * np.radians(tilt_deg)
+    chi0[:, 11] = np.radians(yaw_deg) * rng.choice([-1.0, 1.0], size=N)
+    E = exp_so3_b(chi0[:, 9:12])
+    J = jl_b(chi0[:, 9:12])
+    R = E @ Rt
+    v = E @ vt + np.einsum("nij,nj->ni", J, chi0[:, 0:3])
+    x = E @ xt + np.einsum("nij,nj->ni", J, chi0[:, 3:6])
+    c = E @ foot + np.einsum("nij,nj->ni", J, chi0[:, 6:9])
+    S = np.tile(np.diag(np.concatenate([np.full(3, sig_v**2), np.full(6, sig_x**2),
+                                        np.full(3, np.radians(max(tilt_deg, yaw_deg))**2)])), (N, 1, 1))
+    Qd = np.zeros((12, 12))
+    Qd[0:3, 0:3] = np.eye(3) * (sig_a * h) ** 2
+    Qd[6:9, 6:9] = np.eye(3) * (sig_c * h) ** 2
+    Qd[9:12, 9:12] = np.eye(3) * (sig_g * h) ** 2
+    Phi = Phi_right(h, K=3)
+    Cy = np.hstack([np.zeros((3, 3)), np.eye(3), -np.eye(3), np.zeros((3, 3))])
+    Ny = np.eye(3) * sig_y**2
+    I12 = np.eye(12)
+    out = dict(tilt=[], yaw=[], vel=[], pos=[], rel=[])
+
+    def record():
+        ER = R @ Rt.T
+        out["tilt"].append(np.arccos(np.clip(ER[:, 2, 2], -1, 1)))          # angle between E_R e3 and e3
+        w = log_so3_b(ER)
+        out["yaw"].append(np.abs(w[:, 2]))
+        out["vel"].append(np.linalg.norm(np.einsum("nji,nj->ni", R, v) - Rt.T @ vt, axis=1))   # body-frame velocity
+        out["pos"].append(np.linalg.norm(x - xt, axis=1))
+        out["rel"].append(np.linalg.norm((c - x) - (foot - xt), axis=1))
+
+    record()
+    for k in range(n):
+        Ad = Ad_b(R, [v, x, c])
+        S = Phi @ (S + Ad @ Qd @ np.swapaxes(Ad, 1, 2)) @ Phi.T
+        R, v, x = imu_step(R, v, x, Om[k] + rng.normal(size=(N, 3)) * sig_g,
+                           a_s[k] + rng.normal(size=(N, 3)) * sig_a, h)
+        Rt, vt, xt = imu_step(Rt, vt, xt, Om[k], a_s[k], h)
+        y = (foot - xt) @ Rt + rng.normal(size=(N, 3)) * sig_y
+        yt = np.einsum("nij,nj->ni", R, y) - (c - x)
+        Kt = np.swapaxes(np.linalg.solve(Cy @ S @ Cy.T + Ny, Cy @ S), 1, 2)
+        d = -np.einsum("nij,nj->ni", Kt, yt)
+        E = exp_so3_b(d[:, 9:12])
+        J = jl_b(d[:, 9:12])
+        v = np.einsum("nij,nj->ni", E, v) + np.einsum("nij,nj->ni", J, d[:, 0:3])
+        x = np.einsum("nij,nj->ni", E, x) + np.einsum("nij,nj->ni", J, d[:, 3:6])
+        c = np.einsum("nij,nj->ni", E, c) + np.einsum("nij,nj->ni", J, d[:, 6:9])
+        R = E @ R
+        IK = I12 - Kt @ Cy
+        S = IK @ S @ np.swapaxes(IK, 1, 2) + Kt @ Ny @ np.swapaxes(Kt, 1, 2)
+        record()
+    return t, {key: np.array(val) for key, val in out.items()}, (Phi, Cy)
+
+
+# ------------------------------------------------------- the sphere: S^2 filter
+L_PEND = 1.0
+
+
+def pend_f(q, om, l=L_PEND):
+    return np.cross(om, q), -(G / l) * np.cross(q, E3)
+
+
+def pend_step(q, om, h, l=L_PEND):
+    """RK4 step of the spherical pendulum, put back on the sphere and its tangent plane."""
+    def f(z):
+        a, b = pend_f(z[:3], z[3:], l)
+        return np.concatenate([a, b])
+    z = np.concatenate([q, om])
+    k1 = f(z)
+    k2 = f(z + h / 2 * k1)
+    k3 = f(z + h / 2 * k2)
+    k4 = f(z + h * k3)
+    z = z + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+    q = unit(z[:3])
+    return q, z[3:] - q * (q @ z[3:])
+
+
+def expm_series(M):
+    """Matrix exponential to third order, for a small step."""
+    M2 = M @ M
+    return np.eye(M.shape[0]) + M + M2 / 2 + M2 @ M / 6
+
+
+def s2_A(q, om, l=L_PEND):
+    """Variation-based linearization of the free pendulum: the matrix A of the chapter on linearization."""
+    A = np.zeros((6, 6))
+    A[:3, :3] = hat(om)
+    A[:3, 3:] = np.eye(3) - np.outer(q, q)
+    A[3:, :3] = -(G / l) * hat(E3) @ hat(q)
+    return A
+
+
+def s2_C(q, om):
+    """Constraint matrix: the linear state s = (xi, delta omega) satisfies C s = 0."""
+    C = np.zeros((2, 6))
+    C[0, :3] = q
+    C[1, :3] = np.cross(q, om)
+    C[1, 3:] = q
+    return C
+
+
+def s2_Pi(q, om):
+    """Projector onto ker C that keeps xi's tangent part and delta omega's tangent part."""
+    Pq = np.eye(3) - np.outer(q, q)
+    E = np.zeros((6, 6))
+    E[:3, :3] = Pq
+    E[3:, 3:] = Pq
+    E[3:, :3] = -np.outer(q, np.cross(q, om))
+    return E
+
+
+def s2_oplus(q, om, s):
+    """(q, om) (+) s: turn by exp(xi^) and carry the velocity along."""
+    Pq = np.eye(3) - np.outer(q, q)
+    Rs = expm_so3(Pq @ s[:3])
+    return Rs @ q, Rs @ (om + Pq @ s[3:])
+
+
+def s2_ominus(q2, om2, q1, om1):
+    """The variation s with (q1, om1) (+) s = (q2, om2)."""
+    ax = np.cross(q1, q2)
+    na = np.linalg.norm(ax)
+    xi = np.zeros(3) if na < 1e-14 else np.arctan2(na, q1 @ q2) * ax / na
+    Rs = expm_so3(xi)
+    dom_t = Rs.T @ om2 - om1
+    return np.concatenate([xi, dom_t - (om1 @ np.cross(xi, q1)) * q1])
+
+
+def s2_truth(T=10.0, h=0.01, seed=21, sig_proc=np.sqrt(1e-5)):
+    rng = np.random.default_rng(seed)
+    n = int(round(T / h))
+    q, om = E1.copy(), np.array([0.0, 0.0, 1.2])
+    qs, oms = [q], [om]
+    for _ in range(n):
+        q, om = pend_step(q, om, h)
+        Pq = np.eye(3) - np.outer(q, q)
+        q, om = s2_oplus(q, om, np.concatenate([Pq @ rng.normal(size=3), Pq @ rng.normal(size=3)]) * sig_proc)
+        qs.append(q), oms.append(om)
+    return np.arange(n + 1) * h, np.array(qs), np.array(oms)
+
+
+def s2_filters(truth, seed, sig0=1.0, sig_y=np.sqrt(1e-3), q_proc=1e-5, l=L_PEND, which=("var", "naive"),
+               keep_cov=False):
+    """One run of the variation-based EKF and of the EKF on the six numbers (q, omega)."""
+    t, qs, oms = truth
+    h = t[1] - t[0]
+    rng = np.random.default_rng(seed)
+    Pq = np.eye(3) - np.outer(qs[0], qs[0])
+    s0 = np.concatenate([Pq @ rng.normal(size=3), Pq @ rng.normal(size=3)]) * sig0
+    q0, om0 = s2_oplus(qs[0], oms[0], s0)
+    Sy = np.eye(3) * sig_y**2
+    Qn = np.eye(6) * q_proc
+    out = {}
+    ys = l * qs + rng.normal(size=qs.shape) * sig_y
+    if "var" in which:
+        q, om = q0.copy(), om0.copy()
+        E = s2_Pi(q, om)
+        S = E @ (np.eye(6) * sig0**2) @ E.T
+        rec = dict(q=[q], om=[om], nees=[], cmax=0.0, cov=[S])
+        for k in range(len(t) - 1):
+            Ak = expm_series(s2_A(q, om, l) * h)
+            q, om = pend_step(q, om, h, l)
+            E = s2_Pi(q, om)
+            S = E @ (Ak @ S @ Ak.T + Qn) @ E.T
+            Cy = np.hstack([-l * hat(q), np.zeros((3, 3))])
+            yt = l * q - ys[k + 1]
+            Kt = S @ Cy.T @ np.linalg.inv(Cy @ S @ Cy.T + Sy)
+            s = -Kt @ yt
+            rec["cmax"] = max(rec["cmax"], float(np.abs(s2_C(q, om) @ s).max()))
+            IK = np.eye(6) - Kt @ Cy
+            S = IK @ S @ IK.T + Kt @ Sy @ Kt.T
+            Rs = expm_so3(s[:3])
+            q, om = s2_oplus(q, om, s)
+            Tm = np.zeros((6, 6))
+            Tm[:3, :3] = Rs
+            Tm[3:, 3:] = Rs
+            E = s2_Pi(q, om)
+            S = E @ Tm @ S @ Tm.T @ E.T
+            rec["cmax"] = max(rec["cmax"], float(np.abs(s2_C(q, om) @ S).max()))
+            err = s2_ominus(q, om, qs[k + 1], oms[k + 1])
+            rec["nees"].append(float(err @ np.linalg.pinv(S, rcond=1e-10) @ err) / 4)
+            rec["q"].append(q), rec["om"].append(om)
+            if keep_cov:
+                rec["cov"].append(S)
+        out["var"] = {key: (np.array(val) if key != "cmax" else val) for key, val in rec.items()}
+    if "naive" in which:
+        q, om = q0.copy(), om0.copy()
+        S = np.eye(6) * sig0**2
+        H = np.hstack([l * np.eye(3), np.zeros((3, 3))])
+        rec = dict(q=[q], om=[om])
+        for k in range(len(t) - 1):
+            F = np.zeros((6, 6))
+            F[:3, :3] = hat(om)
+            F[:3, 3:] = -hat(q)
+            F[3:, :3] = (G / l) * hat(E3)
+            Fk = expm_series(F * h)
+            z = np.concatenate([q, om])
+
+            def f(z):
+                a, b = pend_f(z[:3], z[3:], l)
+                return np.concatenate([a, b])
+            k1 = f(z)
+            k2 = f(z + h / 2 * k1)
+            k3 = f(z + h / 2 * k2)
+            k4 = f(z + h * k3)
+            z = z + h / 6 * (k1 + 2 * k2 + 2 * k3 + k4)
+            S = Fk @ S @ Fk.T + Qn
+            Kt = S @ H.T @ np.linalg.inv(H @ S @ H.T + Sy)
+            z = z - Kt @ (l * z[:3] - ys[k + 1])
+            IK = np.eye(6) - Kt @ H
+            S = IK @ S @ IK.T + Kt @ Sy @ Kt.T
+            q, om = z[:3], z[3:]
+            rec["q"].append(q), rec["om"].append(om)
+        out["naive"] = {key: np.array(val) for key, val in rec.items()}
+    return out
+
+
+# ------------------------------------------------ examples used by the chapter
+def two_trajectories(T=3.0, h=0.01):
+    """The same initial error on two different flights: an aggressive figure and a hover."""
+    sc = Scenario(T=T, h=h)
+    n = sc.n
+    chi0 = np.concatenate([[0.8, -0.5, 0.3], [1.0, 0.5, -0.5], 2.0 * unit([1.0, 2.0, -1.0])])
+    E0 = sek_exp(chi0)
+    flights = {
+        "figure": (sc.R[0], sc.v[0], sc.x[0], sc.Om, sc.a_s),
+        "hover": (expm_so3(1.0 * E3), np.zeros(3), np.array([5.0, -2.0, 3.0]),
+                  np.zeros((n, 3)), np.tile(G * E3, (n, 1))),
+    }
+    Phi = Phi_right(h)
+    out = {"t": np.arange(n + 1) * h, "chi0": chi0}
+    for name, (R, v, x, Om, a_s) in flights.items():
+        Xh = E0 @ sek_mat(R, [v, x])
+        Rh, vh, xh = Xh[:3, :3], Xh[:3, 3], Xh[:3, 4]
+        # the conventional error (dv, dx, dtheta) and its linearized prediction
+        d = np.concatenate([vh - v, xh - x, log_so3(R.T @ Rh)])
+        Er, add_v, lin_v, chi_lin = [], [], [], []
+        chi = chi0.copy()
+        for k in range(n + 1):
+            Er.append(sek_mat(Rh, [vh, xh]) @ sek_inv(sek_mat(R, [v, x])))
+            add_v.append(vh - v)
+            lin_v.append(d[0:3].copy())
+            chi_lin.append(chi.copy())
+            if k == n:
+                break
+            F = np.eye(9)
+            Ra = -Rh @ hat(a_s[k])
+            F[0:3, 6:9] = Ra * h
+            F[3:6, 0:3] = np.eye(3) * h
+            F[3:6, 6:9] = Ra * (h * h / 2)
+            F[6:9, 6:9] = expm_so3(-Om[k] * h)
+            d = F @ d
+            chi = Phi @ chi
+            R, v, x = imu_step(R, v, x, Om[k], a_s[k], h)
+            Rh, vh, xh = imu_step(Rh, vh, xh, Om[k], a_s[k], h)
+        out[name] = dict(Er=np.array(Er), add_v=np.array(add_v), lin_v=np.array(lin_v), chi=np.array(chi_lin))
+    return out
+
+
+def dead_reckoning_cov(N=4000, T=4.0, seed=7):
+    """Sample covariance of the right-invariant error of noisy dead reckoning, against the propagated one."""
+    sc = Scenario(T=T)
+    rng = np.random.default_rng(seed)
+    h = sc.h
+    R = np.tile(sc.R[0], (N, 1, 1))
+    v = np.tile(sc.v[0], (N, 1))
+    x = np.tile(sc.x[0], (N, 1))
+    Qd = np.zeros((9, 9))
+    Qd[0:3, 0:3] = np.eye(3) * (sc.sig_a * h) ** 2
+    Qd[6:9, 6:9] = np.eye(3) * (sc.sig_g * h) ** 2
+    Phi = Phi_right(h)
+    S = np.zeros((9, 9))
+    for k in range(sc.n):
+        Ad = sek_Ad(sek_mat(sc.R[k], [sc.v[k], sc.x[k]]))
+        S = Phi @ (S + Ad @ Qd @ Ad.T) @ Phi.T
+        R, v, x = imu_step(R, v, x, sc.Om[k] + rng.normal(size=(N, 3)) * sc.sig_g,
+                           sc.a_s[k] + rng.normal(size=(N, 3)) * sc.sig_a, h)
+    ER = R @ sc.R[-1].T
+    w = log_so3_b(ER)
+    Ji = np.linalg.inv(jl_b(w))
+    chi = np.concatenate([np.einsum("nij,nj->ni", Ji, v - ER @ sc.v[-1]),
+                          np.einsum("nij,nj->ni", Ji, x - ER @ sc.x[-1]), w], axis=1)
+    return np.cov(chi.T), S, chi
+
+
+def bias_rate(Xh, chi, zg, za, Om, a_s, dt=1e-6):
+    """d/dt of the log of the right-invariant error when the estimate uses inputs off by a bias error."""
+    X = sek_inv(sek_exp(chi)) @ Xh
+    R, v, x = imu_step(X[:3, :3], X[:3, 3], X[:3, 4], Om, a_s, dt)
+    Rh, vh, xh = imu_step(Xh[:3, :3], Xh[:3, 3], Xh[:3, 4], Om - zg, a_s - za, dt)
+    chi1 = sek_log(sek_mat(Rh, [vh, xh]) @ sek_inv(sek_mat(R, [v, x])))
+    return (chi1 - chi) / dt
+
+
+def mc_table(N=200, seed=1):
+    """The Monte Carlo study of the worked case: four sizes of initial attitude error."""
+    sc = Scenario()
+    rows = {}
+    for ang, sv, sx in [(5, 0.2, 0.2), (60, 1.0, 1.0), (120, 1.0, 1.0), (170, 1.0, 1.0)]:
+        r = run_filters(sc, np.random.default_rng(seed), N, ang, sv, sx, fixed_angle=True)
+        row = {}
+        for f in ("inv", "std"):
+            a = np.degrees(r[f]["att"])
+            bad = a >= 2.0
+            last = np.where(bad.any(axis=0), a.shape[0] - 1 - np.argmax(bad[::-1], axis=0), 0)
+            ts = (last + 1) * sc.h * bad.any(axis=0)
+            row[f] = dict(att2=float(np.median(a[int(2 / sc.h)])), att5=float(np.median(a[int(5 / sc.h)])),
+                          settle50=float(np.median(ts)), settle90=float(np.percentile(ts, 90)),
+                          nees=float(np.mean(r[f]["nees"][-500:])),
+                          unsettled=float(np.mean(a[-1] >= 2.0)),
+                          att0=float(np.median(a[0])),
+                          rms_pos=float(np.sqrt(np.mean(r[f]["pos"][-500:] ** 2))),
+                          rms_att=float(np.degrees(np.sqrt(np.mean(r[f]["att"][-500:] ** 2)))),
+                          curve50=np.median(a, axis=1), curve90=np.percentile(a, 90, axis=1))
+        rows[ang] = row
+    return sc, rows
+
+
+def s2_mc(runs=100, T=5.0):
+    """Many runs of the two filters on the pendulum from random initial states."""
+    truth = s2_truth(T=T)
+    t, qs, oms = truth
+    stats = dict(var_norm=0.0, naive_norm_lo=1.0, naive_norm_hi=1.0, naive_norm_lo1=1.0, naive_norm_hi1=1.0,
+                 cmax=0.0, var_tan=0.0, naive_tan=0.0)
+    ang = {"var": [], "naive": []}
+    nees, ang0 = [], []
+    i1 = int(1.0 / (t[1] - t[0]))
+    for seed in range(runs):
+        r = s2_filters(truth, 100 + seed)
+        for f in ("var", "naive"):
+            nrm = np.linalg.norm(r[f]["q"], axis=1)
+            ang[f].append(np.degrees(np.arccos(np.clip(np.sum(r[f]["q"] * qs, axis=1) / nrm, -1, 1))))
+            tan = np.abs(np.sum(r[f]["q"] * r[f]["om"], axis=1)).max()
+            if f == "var":
+                stats["var_norm"] = max(stats["var_norm"], float(np.abs(nrm - 1).max()))
+                stats["var_tan"] = max(stats["var_tan"], float(tan))
+            else:
+                stats["naive_norm_lo"] = min(stats["naive_norm_lo"], float(nrm.min()))
+                stats["naive_norm_hi"] = max(stats["naive_norm_hi"], float(nrm.max()))
+                stats["naive_norm_lo1"] = min(stats["naive_norm_lo1"], float(nrm[i1:].min()))
+                stats["naive_norm_hi1"] = max(stats["naive_norm_hi1"], float(nrm[i1:].max()))
+                stats["naive_tan"] = max(stats["naive_tan"], float(tan))
+        stats["cmax"] = max(stats["cmax"], r["var"]["cmax"])
+        nees.append(np.mean(r["var"]["nees"][i1:]))
+        ang0.append(ang["var"][-1][0])
+    stats["nees"] = float(np.mean(nees))
+    stats["ang0_max"] = float(np.max(ang0))
+    stats["ang0_med"] = float(np.median(ang0))
+    return t, {f: np.array(v) for f, v in ang.items()}, stats, i1
+
+
+# ----------------------------------------------------------------- the checks
+def main():
+    ck = Checker("ch12")
+    rng = np.random.default_rng(14)
+
+    # --- the group SE_2(3): exponential, logarithm, inverse, adjoint
+    chi = rng.normal(size=9) * 0.8
+    X = sek_exp(rng.normal(size=9))
+    Y2 = sek_exp(rng.normal(size=9))
+    ck.close("exp on SE_2(3) is the matrix exponential", sek_exp(chi), expm(sek_hat(chi)), 1e-12)
+    ck.close("log inverts exp on SE_2(3)", sek_log(sek_exp(chi)), chi, 1e-10)
+    ck.close("inverse on SE_2(3)", sek_inv(X) @ X, np.eye(5), 1e-12)
+    ck.close("adjoint: X chi^ X^-1 = (Ad_X chi)^", X @ sek_hat(chi) @ sek_inv(X), sek_hat(sek_Ad(X) @ chi), 1e-12)
+    ck.close("Ad_{XY} = Ad_X Ad_Y", sek_Ad(X @ Y2), sek_Ad(X) @ sek_Ad(Y2), 1e-11)
+    ck.close("exp(chi^) X = X exp((Ad_{X^-1} chi)^)", sek_exp(chi) @ X, X @ sek_exp(sek_Ad(sek_inv(X)) @ chi), 1e-11)
+    chi12 = rng.normal(size=12) * 0.7
+    X12 = sek_exp(rng.normal(size=12))
+    ck.close("exp and adjoint on SE_3(3)", X12 @ expm(sek_hat(chi12)) @ sek_inv(X12),
+             sek_exp(sek_Ad(X12) @ chi12), 1e-11)
+    wb = rng.normal(size=(5, 3))
+    ck.close("batched exp, left Jacobian and log on SO(3)",
+             [np.abs(exp_so3_b(wb)[i] - expm_so3(wb[i])).max() + np.abs(log_so3_b(exp_so3_b(wb))[i] - wb[i]).max()
+              for i in range(5)], 0, 1e-10)
+
+    # --- left and right errors and their invariance (def 3.x, thought experiment of the remount)
+    Xh = sek_exp(rng.normal(size=9))
+    Er = Xh @ sek_inv(X)
+    El = sek_inv(X) @ Xh
+    ck.close("right-invariant error ignores a right multiplication", (Xh @ Y2) @ sek_inv(X @ Y2), Er, 1e-11)
+    ck.close("left-invariant error ignores a left multiplication", sek_inv(Y2 @ X) @ (Y2 @ Xh), El, 1e-11)
+    ck.close("chi_r = Ad_X chi_l", sek_log(Er), sek_Ad(X) @ sek_log(El), 1e-9)
+
+    # --- group-affine property of IMU kinematics, and a system that fails it
+    Om, a_s = rng.normal(size=3), rng.normal(size=3) * 3
+    f = lambda Z: imu_f(Z, Om, a_s)  # noqa: E731
+    ck.close("IMU kinematics are group-affine", f(X @ Y2), f(X) @ Y2 + X @ f(Y2) - X @ f(np.eye(5)) @ Y2, 1e-10)
+
+    def f_drag(Z):          # drag along the body's first axis: not group-affine
+        F = imu_f(Z, Om, a_s)
+        F[:3, 3] -= 0.5 * Z[:3, 0] * (Z[:3, 0] @ Z[:3, 3])
+        return F
+    gap = np.abs(f_drag(X @ Y2) - (f_drag(X) @ Y2 + X @ f_drag(Y2) - X @ f_drag(np.eye(5)) @ Y2)).max()
+    ck.true("body-axis drag breaks the group-affine property", gap > 1e-2, f"gap {gap:.2f}")
+
+    def f_lin(Z):           # linear drag: still group-affine
+        F = imu_f(Z, Om, a_s)
+        F[:3, 3] -= 0.5 * Z[:3, 3]
+        return F
+    ck.close("linear drag keeps the group-affine property",
+             f_lin(X @ Y2), f_lin(X) @ Y2 + X @ f_lin(Y2) - X @ f_lin(np.eye(5)) @ Y2, 1e-10)
+    # the error equations of the theorem, and the matrices A as their first-order parts
+    Xt_ = sek_exp(rng.normal(size=9))
+    Xh_ = sek_exp(rng.normal(size=9))
+    Er_, El_ = Xh_ @ sek_inv(Xt_), sek_inv(Xt_) @ Xh_
+    Xi_ = sek_inv(Xt_)
+    ck.close("right-invariant error: rate is f(E) - E f(I)",
+             f(Xh_) @ Xi_ - Xh_ @ Xi_ @ f(Xt_) @ Xi_, f(Er_) - Er_ @ f(np.eye(5)), 1e-9)
+    ck.close("left-invariant error: rate is f(E) - f(I) E",
+             -Xi_ @ f(Xt_) @ Xi_ @ Xh_ + Xi_ @ f(Xh_), f(El_) - f(np.eye(5)) @ El_, 1e-9)
+    c1 = rng.normal(size=9)
+    Ee = sek_exp(1e-6 * c1)
+    ck.close("A of the right-invariant error is the first-order part of f(E) - E f(I)",
+             sek_vee(f(Ee) - Ee @ f(np.eye(5))) / 1e-6, A_right() @ c1, 1e-4)
+    ck.close("A of the left-invariant error is the first-order part of f(E) - f(I) E",
+             sek_vee(f(Ee) - f(np.eye(5)) @ Ee) / 1e-6, A_left(Om, a_s) @ c1, 1e-4)
+
+    # --- autonomous error and log-linear property (right-invariant, discrete model, large error)
+    two = two_trajectories()
+    dEr = np.abs(two["figure"]["Er"] - two["hover"]["Er"]).max()
+    ck.close("same right-invariant error on two different flights", dEr, 0, 1e-10)
+    ll = max(np.abs(two[f]["Er"][k] - sek_exp(two[f]["chi"][k])).max()
+             for f in ("figure", "hover") for k in range(0, len(two["t"]), 10))
+    ck.close("log-linear: E_r(t) = exp((Phi^k chi_0)^) at 2 rad of error", ll, 0, 1e-10)
+    k2 = int(round(2.0 / 0.01))
+    ER0 = two["figure"]["Er"][0][:3, :3]
+    eta_v0 = two["figure"]["Er"][0][:3, 3]
+    ck.close("closed form: eta_v(t) = eta_v(0) - g t (I - E_R) e3",
+             two["figure"]["Er"][k2][:3, 3], eta_v0 - G * 2.0 * (np.eye(3) - ER0) @ E3, 1e-10)
+    ck.close("A_right is nilpotent: A^3 = 0", np.linalg.matrix_power(A_right(), 3), 0, 1e-15)
+    ck.close("Phi = exp(A h)", Phi_right(0.3), expm(A_right() * 0.3), 1e-12)
+    ck.record("loglinear_error_deg", float(np.degrees(np.linalg.norm(two["chi0"][6:]))))
+    ck.record("two_flights_Er_gap", float(dEr))
+    ck.record("loglinear_gap", float(ll))
+    for f in ("figure", "hover"):
+        ck.record(f"additive_v_error_2s_{f}", float(np.linalg.norm(two[f]["add_v"][k2])))
+    ck.record("additive_v_error_gap_2s", float(np.linalg.norm(two["figure"]["add_v"][k2] - two["hover"]["add_v"][k2])))
+    lin_rel = np.linalg.norm(two["figure"]["lin_v"][k2] - two["figure"]["add_v"][k2]) / np.linalg.norm(two["figure"]["add_v"][k2])
+    ck.record("std_linear_prediction_rel_error_2s", float(lin_rel))
+    ck.true("the conventional linearized prediction is off at a large error", lin_rel > 0.05, f"{lin_rel:.2f}")
+    tilt = np.radians(10.0)
+    leak = G * np.linalg.norm((np.eye(3) - expm_so3(tilt * E1)) @ E3)
+    ck.close("gravity leak at 10 degrees of tilt is 2 g sin(5 deg)", leak, 2 * G * np.sin(tilt / 2), 1e-12)
+    ck.record("gravity_leak_10deg", float(leak))
+    t_leak = np.sqrt(2 * 1.0 / (2 * G * np.sin(np.radians(0.5))))
+    chi_t = expm(A_right() * t_leak) @ np.concatenate([np.zeros(6), np.radians(1.0) * E1])
+    ck.close("a 1 degree tilt gives 1 m of position error after t_leak (to first order in the tilt)",
+             np.linalg.norm(chi_t[3:6]), 1.0, 1e-3)
+    ck.close("a yaw error leaks nothing", A_right() @ np.concatenate([np.zeros(6), E3]), 0, 1e-15)
+    ck.record("leak_time_1deg_1m", float(t_leak))
+    ck.record("loop_max_specific_force_g", float(np.linalg.norm(Scenario().a_s, axis=1).max() / G))
+
+    # --- left-invariant error: continuous time, random smooth inputs
+    cf = rng.normal(size=(2, 3, 3))
+
+    def inputs(t):
+        return (cf[0] @ np.array([np.sin(1.3 * t), np.cos(0.7 * t), 1.0]),
+                G * E3 + 2 * cf[1] @ np.array([np.sin(0.9 * t), np.cos(1.9 * t), 0.5]))
+
+    def rhs(t, z):
+        Xa, Xb, c = z[:25].reshape(5, 5), z[25:50].reshape(5, 5), z[50:59]
+        Om_t, a_t = inputs(t)
+        return np.concatenate([imu_f(Xa, Om_t, a_t).ravel(), imu_f(Xb, Om_t, a_t).ravel(),
+                               A_left(Om_t, a_t) @ c, A_right() @ z[59:]])
+    X0 = sek_exp(rng.normal(size=9))
+    c0 = np.concatenate([rng.normal(size=6), 1.8 * unit(rng.normal(size=3))])
+    Xh0 = X0 @ sek_exp(c0)
+    cr0 = sek_log(Xh0 @ sek_inv(X0))
+    sol = solve_ivp(rhs, (0, 2.0), np.concatenate([X0.ravel(), Xh0.ravel(), c0, cr0]), rtol=1e-11, atol=1e-12)
+    Xa, Xb = sol.y[:25, -1].reshape(5, 5), sol.y[25:50, -1].reshape(5, 5)
+    ck.close("log-linear, left-invariant error, continuous time", sek_inv(Xa) @ Xb, sek_exp(sol.y[50:59, -1]), 1e-6)
+    ck.close("log-linear, right-invariant error, continuous time", Xb @ sek_inv(Xa), sek_exp(sol.y[59:, -1]), 1e-6)
+
+    # --- the noise and the bias bring the estimate back into the error equation
+    Xh = sek_mat(random_rotation(rng), [rng.normal(size=3), rng.normal(size=3) * 3])
+    c_small, zg, za = rng.normal(size=9) * 1e-4, rng.normal(size=3) * 1e-4, rng.normal(size=3) * 1e-4
+    rate = bias_rate(Xh, c_small, zg, za, Om, a_s)
+    pred = A_right() @ c_small - sek_Ad(Xh) @ np.concatenate([za, np.zeros(3), zg])
+    ck.close("bias error enters as -Ad_Xhat (zeta_a, 0, zeta_g), to first order", rate, pred, 2e-7)
+    Xh2 = sek_mat(random_rotation(rng), [rng.normal(size=3), rng.normal(size=3) * 3])
+    ck.true("with a bias error the rate of the error depends on the estimate",
+            np.linalg.norm(bias_rate(Xh2, c_small, zg, za, Om, a_s) - rate) > 0.3 * np.linalg.norm(rate))
+
+    # --- measurement models: Jacobians by finite differences
+    sc = Scenario(T=2.0)
+    p = sc.landmarks[0]
+    Xt = sek_mat(sc.R[50], [sc.v[50], sc.x[50]])
+    y = sc.R[50].T @ (p - sc.x[50])
+    dvec = rng.normal(size=9)
+    eps = 1e-6
+    Xe = sek_exp(eps * dvec) @ Xt
+    yt = Xe[:3, :3] @ y + Xe[:3, 4] - p
+    Cy = np.hstack([np.zeros((3, 3)), np.eye(3), -hat(p)])
+    ck.close("landmark innovation: ytilde = C_y chi_r, C_y = [0 I -p^]", yt / eps, Cy @ dvec, 1e-5)
+    d5 = np.concatenate([p, [0.0, 1.0]])
+    ck.close("landmark reading is X^-1 d with d = (p, 0, 1)", (sek_inv(Xt) @ d5)[:3], y, 1e-12)
+    ck.close("innovation is the top of Xhat Y - d", (Xe @ np.concatenate([y, [0.0, 1.0]]) - d5)[:3], yt, 1e-12)
+    Rt, xt = sc.R[50], sc.x[50]
+    Rh, xh = Rt @ expm_so3(eps * dvec[6:]), xt + eps * dvec[3:6]
+    yh = Rh.T @ (p - xh)
+    Hs = np.hstack([np.zeros((3, 3)), -Rh.T, hat(yh)])
+    ck.close("conventional EKF: measurement Jacobian", (yh - y) / eps, Hs @ dvec, 1e-5)
+    # conventional error propagation over one step
+    vh = sc.v[50] + eps * dvec[0:3]
+    R1, v1, x1 = imu_step(Rt, sc.v[50], xt, sc.Om[50], sc.a_s[50], sc.h)
+    R1h, v1h, x1h = imu_step(Rh, vh, xh, sc.Om[50], sc.a_s[50], sc.h)
+    F = np.eye(9)
+    Ra = -Rh @ hat(sc.a_s[50])
+    F[0:3, 6:9], F[3:6, 0:3], F[3:6, 6:9] = Ra * sc.h, np.eye(3) * sc.h, Ra * sc.h**2 / 2
+    F[6:9, 6:9] = expm_so3(-sc.Om[50] * sc.h)
+    ck.close("conventional EKF: error transition matrix",
+             np.concatenate([v1h - v1, x1h - x1, log_so3(R1.T @ R1h)]) / eps, F @ dvec, 1e-5)
+    # contact: forward kinematics as a right-invariant observation
+    X4 = sek_exp(rng.normal(size=12))
+    y4 = X4[:3, :3].T @ (X4[:3, 5] - X4[:3, 4])
+    d6 = np.array([0, 0, 0, 0, 1.0, -1.0])
+    ck.close("contact reading R^T (x_c - x) is X^-1 d, d = (0, 0, 1, -1)", (sek_inv(X4) @ d6)[:3], y4, 1e-12)
+    d12 = rng.normal(size=12)
+    X4e = sek_exp(eps * d12) @ X4
+    Cc = np.hstack([np.zeros((3, 3)), np.eye(3), -np.eye(3), np.zeros((3, 3))])
+    ck.close("contact innovation: C_y = [0 I -I 0]", (X4e[:3, :3] @ y4 - (X4e[:3, 5] - X4e[:3, 4])) / eps, Cc @ d12, 1e-5)
+
+    # --- one update in components equals the update on the group
+    S = np.diag(rng.uniform(0.1, 1.0, size=9))
+    Xh = sek_exp(0.3 * rng.normal(size=9)) @ Xt
+    yt = Xh[:3, :3] @ y + Xh[:3, 4] - p
+    Kt = S @ Cy.T @ np.linalg.inv(Cy @ S @ Cy.T + 0.01 * np.eye(3))
+    Xp = sek_exp(-Kt @ yt) @ Xh
+    dlt = -Kt @ yt
+    Ee, Je = expm_so3(dlt[6:]), jl_b(dlt[6:])
+    ck.close("update by exp(-(K ytilde)^) Xhat, in components",
+             sek_mat(Ee @ Xh[:3, :3], [Ee @ Xh[:3, 3] + Je @ dlt[0:3], Ee @ Xh[:3, 4] + Je @ dlt[3:6]]), Xp, 1e-12)
+    ck.true("the update reduces the error", np.linalg.norm(sek_log(Xp @ sek_inv(Xt))) < np.linalg.norm(sek_log(Xh @ sek_inv(Xt))))
+
+    # --- covariance propagation against Monte Carlo dead reckoning
+    Sm, Sp, chis = dead_reckoning_cov()
+    rel = np.linalg.norm(Sm - Sp) / np.linalg.norm(Sp)
+    ratio = np.sqrt(np.diag(Sm) / np.diag(Sp))
+    ck.true("propagated covariance matches the sample covariance of chi_r", rel < 0.08 and np.abs(ratio - 1).max() < 0.05,
+            f"rel {rel:.3f}, std ratios {ratio.min():.3f}..{ratio.max():.3f}")
+    ck.record("cov_mc_rel_error", float(rel))
+    ck.record("cov_mc_std_ratio_min", float(ratio.min()))
+    ck.record("cov_mc_std_ratio_max", float(ratio.max()))
+
+    # --- Monte Carlo of the worked case
+    sc, rows = mc_table()
+    ck.record("mc_runs", 200)
+    for ang, row in rows.items():
+        for f in ("inv", "std"):
+            for key in ("att2", "att5", "settle50", "settle90", "nees", "rms_pos", "rms_att", "unsettled"):
+                ck.record(f"mc_{ang}_{f}_{key}", row[f][key])
+    g = rows[5]
+    ck.true("good start: the two filters perform alike",
+            abs(g["inv"]["rms_att"] / g["std"]["rms_att"] - 1) < 0.02 and abs(g["inv"]["rms_pos"] / g["std"]["rms_pos"] - 1) < 0.02,
+            f"rms att {g['inv']['rms_att']:.3f} vs {g['std']['rms_att']:.3f} deg")
+    ck.true("good start: both filters are consistent (NEES near 1)",
+            abs(g["inv"]["nees"] - 1) < 0.1 and abs(g["std"]["nees"] - 1) < 0.1, f"{g['inv']['nees']:.2f}, {g['std']['nees']:.2f}")
+    for ang in (60, 120, 170):
+        ck.true(f"poor start ({ang} deg): the invariant filter settles sooner",
+                rows[ang]["inv"]["settle50"] < rows[ang]["std"]["settle50"] and rows[ang]["inv"]["settle90"] < rows[ang]["std"]["settle90"],
+                f"{rows[ang]['inv']['settle50']:.2f} s vs {rows[ang]['std']['settle50']:.2f} s")
+    ck.true("170 deg: the invariant filter is consistent at the end, the conventional one is not",
+            rows[170]["inv"]["nees"] < 2 and rows[170]["std"]["nees"] > 10)
+    # the Pitfall: a correction applied on the wrong side
+    diverged = False
+    try:
+        with np.errstate(all="ignore"):
+            r = run_filters(Scenario(T=5.0), np.random.default_rng(2), 50, 2, 0.2, 0.2, which=("inv",),
+                            fixed_angle=True, side="right")
+        diverged = not np.all(np.isfinite(r["inv"]["pos"][-1])) or np.median(r["inv"]["pos"][-1]) > 10
+    except np.linalg.LinAlgError:
+        diverged = True
+    ck.true("a correction on the wrong side makes the filter diverge from a 2 degree start", diverged)
+
+    # --- heading on the circle
+    t, truth, hist = compass_demo()
+    es = np.degrees(np.abs(wrap(hist["subtract"] - truth)))
+    ew = np.degrees(np.abs(wrap(hist["wrap"] - truth)))
+    ck.true("compass: subtracting fails at the wrap, the logarithm does not", es.max() > 150 and ew.max() < 5,
+            f"{es.max():.0f} vs {ew.max():.1f} deg")
+    ck.record("compass_subtract_max_deg", float(es.max()))
+    ck.record("compass_subtract_final_deg", float(es[-1]))
+    ck.record("compass_wrap_max_deg", float(ew.max()))
+    ck.record("compass_cross_time", 2.5)
+    ck.close("mean of 179 and -179 degrees on the circle", np.degrees(wrap(np.radians(179) + 0.5 * wrap(np.radians(-179 - 179)))),
+             180.0, 1e-9)
+
+    # --- the banana
+    b = banana(noisy=False, sig0=(0.25, 0.25, 0.4))
+    n = b["chi"].shape[0] - 1
+    exact = np.abs(b["chi"][-1] - b["chi"][0] @ np.linalg.matrix_power(b["Phi"], n).T).max()
+    ck.close("banana: chi(t) = Phi^k chi(0) exactly for every sample", exact, 0, 1e-10)
+    sk_x = skewness(b["poses"][-1][:, 1])
+    sk_chi = max(abs(skewness(b["chi"][-1][:, i])) for i in range(3))
+    ck.true("banana: skewed in position, not in exponential coordinates", sk_x < -1.5 and sk_chi < 0.1,
+            f"{sk_x:.2f} vs {sk_chi:.3f}")
+    ck.record("banana_skew_forward", sk_x)
+    ck.record("banana_skew_chi_max", sk_chi)
+    ck.record("banana_cov_rel", float(np.linalg.norm(np.cov(b["chi"][-1].T) - b["cov"][-1]) / np.linalg.norm(b["cov"][-1])))
+    ck.record("banana_heading_std_deg", float(np.degrees(0.4)))
+    bn = banana()
+    Sn, Spn = np.cov(bn["chi"][-1].T), bn["cov"][-1]
+    ck.record("banana_noisy_cov_rel", float(np.linalg.norm(Sn - Spn) / np.linalg.norm(Spn)))
+    ck.record("banana_noisy_forward_var_ratio", float(Sn[0, 0] / Spn[0, 0]))
+    ck.record("banana_noisy_skew_forward_chi", skewness(bn["chi"][-1][:, 0]))
+    ck.record("banana_noisy_skew_lateral_chi", skewness(bn["chi"][-1][:, 1]))
+    ck.record("banana_noisy_skew_x", skewness(bn["poses"][-1][:, 1]))
+    ck.true("noisy odometry: Gaussian in exponential coordinates only approximately",
+            Sn[0, 0] / Spn[0, 0] > 1.5 and abs(Sn[1, 1] / Spn[1, 1] - 1) < 0.1)
+    ck.close("SE(2) adjoint", se2_log(*se2_mul(se2_mul((np.array([0.7]), np.array([1.0]), np.array([-2.0])),
+                                                       se2_exp(np.array([[0.3, -0.2, 0.5]]))),
+                                               se2_inv((np.array([0.7]), np.array([1.0]), np.array([-2.0])))))[0],
+             se2_Ad(0.7, 1.0, -2.0) @ np.array([0.3, -0.2, 0.5]), 1e-12)
+
+    # --- contact-aided filter, simplified
+    t, o, (Phi3, Cy3) = contact_demo()
+    Ob = np.vstack([Cy3 @ np.linalg.matrix_power(Phi3, k) for k in range(12)])
+    rank = int(np.linalg.matrix_rank(Ob))
+    ck.true("contact: observability matrix has rank 8 of 12", rank == 8)
+    null = np.zeros((4, 12))
+    null[0, 11] = 1.0                                   # yaw about e3
+    null[1:, 3:6] = np.eye(3)
+    null[1:, 6:9] = np.eye(3)                           # body and contact moved together
+    ck.close("contact: yaw and absolute position are unobservable", Ob @ null.T, 0, 1e-12)
+    i1 = int(1.0 / (t[1] - t[0]))
+    ck.true("contact: tilt and velocity converge, yaw and position do not",
+            np.degrees(np.median(o["tilt"][i1])) < 1 and np.median(o["vel"][i1]) < 0.05
+            and np.degrees(np.median(o["yaw"][-1])) > 25 and np.median(o["pos"][-1]) > 0.05)
+    ck.record("contact_rank", rank)
+    ck.record("contact_tilt0_deg", float(np.degrees(np.median(o["tilt"][0]))))
+    ck.record("contact_tilt_1s_deg", float(np.degrees(np.median(o["tilt"][i1]))))
+    ck.record("contact_vel0", float(np.median(o["vel"][0])))
+    ck.record("contact_vel_1s", float(np.median(o["vel"][i1])))
+    ck.record("contact_yaw_end_deg", float(np.degrees(np.median(o["yaw"][-1]))))
+    ck.record("contact_pos0", float(np.median(o["pos"][0])))
+    ck.record("contact_pos_end", float(np.median(o["pos"][-1])))
+
+    # --- the sphere: operators, linearization, filter
+    q = unit(rng.normal(size=3))
+    om = np.cross(q, rng.normal(size=3))
+    C, E = s2_C(q, om), s2_Pi(q, om)
+    Z = np.linalg.svd(C)[2][2:].T                        # orthonormal basis of ker C
+    ck.close("Pi_C projects onto ker C: C Pi_C = 0, Pi_C Pi_C = Pi_C, Pi_C Z = Z",
+             [np.abs(C @ E).max(), np.abs(E @ E - E).max(), np.abs(E @ Z - Z).max()], 0, 1e-12)
+    s = Z @ rng.normal(size=4) * 0.7
+    q2, om2 = s2_oplus(q, om, s)
+    ck.close("oplus lands on the sphere and its tangent plane", [np.linalg.norm(q2) - 1, q2 @ om2], 0, 1e-12)
+    ck.close("ominus inverts oplus", s2_ominus(q2, om2, q, om), s, 1e-10)
+    Rs = expm_so3(s[:3])
+    dq1, dq2 = np.cross(om, q), np.cross(om2, q2)
+    dom_K = -hat(Rs.T @ dq2 - dq1) @ q - (om @ np.cross(s[:3], q)) * q
+    ck.close("delta omega of the mapping operator (Kotaru, eq. B.12)", dom_K, s[3:], 1e-10)
+    dqk = Rs @ (dq1 - hat(q) @ s[3:])                    # Kotaru, eqs. (B.15)-(B.17)
+    ck.close("oplus agrees with Kotaru, eqs. (B.14)-(B.17)", np.cross(q2, dqk), om2, 1e-10)
+    ck.close("the turn exp(xi^) carries the velocity by parallel transport along the arc",
+             Rs @ om, om - (om @ q2) / (1 + q @ q2) * (q + q2), 1e-10)
+    # variation-based linearization against the flow
+    def flow(q, om, T=0.3, n=300):
+        for _ in range(n):
+            q, om = pend_step(q, om, T / n)
+        return q, om
+    qf, omf = flow(q, om)
+    Phi = np.eye(6)
+    qq, oo = q, om
+    for _ in range(300):
+        Phi = expm(s2_A(*pend_step(qq, oo, 5e-4)) * 1e-3) @ Phi      # A at the middle of the step
+        qq, oo = pend_step(qq, oo, 1e-3)
+    s_dir = Z @ rng.normal(size=4)
+    qp, omp = flow(*s2_oplus(q, om, 1e-5 * s_dir))
+    fd = s2_ominus(qp, omp, qf, omf) / 1e-5
+    ck.close("variation-based transition matrix against the flow", fd, Phi @ s_dir, 2e-5)
+    ck.close("the flow keeps the constraint: C(t) Phi Z = 0", s2_C(qf, omf) @ Phi @ Z, 0, 2e-5)
+    # moving the covariance: Jacobian of the re-centering against E' T
+    sp = Z @ rng.normal(size=4) * 0.02
+    qn, omn = s2_oplus(q, om, sp)
+    Tm = np.zeros((6, 6))
+    Tm[:3, :3] = Tm[3:, 3:] = expm_so3(sp[:3])
+    Gj = np.array([(s2_ominus(*s2_oplus(q, om, sp + 1e-6 * Z[:, i]), qn, omn)) / 1e-6 for i in range(4)]).T
+    gap = np.abs(Gj - s2_Pi(qn, omn) @ Tm @ Z).max()
+    ck.true("re-centering Jacobian equals E' T up to the size of the step", gap < 0.05, f"gap {gap:.3f} at |s| = {np.linalg.norm(sp):.3f}")
+    t, ang, st, i1 = s2_mc()
+    ck.true("variation-based EKF: estimate on the sphere to rounding", st["var_norm"] < 1e-12 and st["var_tan"] < 1e-12)
+    ck.true("variation-based EKF: covariance stays in the constraint subspace", st["cmax"] < 1e-9, f"{st['cmax']:.1e}")
+    ck.true("variation-based EKF: consistent", abs(st["nees"] - 1) < 0.15, f"NEES {st['nees']:.2f}")
+    ck.true("variation-based EKF: converges in every run", ang["var"][:, i1:].max() < 5.0, f"max {ang['var'][:, i1:].max():.2f} deg")
+    ck.true("EKF on six numbers leaves the sphere", st["naive_norm_hi"] - st["naive_norm_lo"] > 0.02)
+    ck.record("s2_runs", 100)
+    ck.record("s2_ang0_med_deg", st["ang0_med"])
+    ck.record("s2_ang0_max_deg", st["ang0_max"])
+    ck.record("s2_var_norm_dev", st["var_norm"])
+    ck.record("s2_naive_norm_lo", st["naive_norm_lo"])
+    ck.record("s2_naive_norm_hi", st["naive_norm_hi"])
+    ck.record("s2_naive_norm_lo_after1s", st["naive_norm_lo1"])
+    ck.record("s2_naive_norm_hi_after1s", st["naive_norm_hi1"])
+    ck.record("s2_naive_q_dot_omega_max", st["naive_tan"])
+    ck.record("s2_cov_constraint_max", st["cmax"])
+    ck.record("s2_nees", st["nees"])
+    for f in ("var", "naive"):
+        ck.record(f"s2_{f}_rms_deg_after1s", float(np.sqrt(np.mean(ang[f][:, i1:] ** 2))))
+        ck.record(f"s2_{f}_max_deg_after1s", float(ang[f][:, i1:].max()))
+        ck.record(f"s2_{f}_med_deg_at_0p2s", float(np.median(ang[f][:, int(0.2 / (t[1] - t[0]))])))
+
+    ck.finish()
+
+
+if __name__ == "__main__":
+    main()
