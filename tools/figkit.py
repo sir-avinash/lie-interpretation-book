@@ -60,11 +60,8 @@ plt.rcParams.update({
     "svg.hashsalt": "book",
     "font.family": "EB Garamond",
     "font.size": 11,
-    "mathtext.fontset": "custom",
-    "mathtext.rm": "EB Garamond",
-    "mathtext.it": "EB Garamond:italic",
-    "mathtext.bf": "EB Garamond:bold",
-    "mathtext.cal": "EB Garamond:italic",
+    # Computer Modern for mathematics, matching KaTeX on the page; prose stays in EB Garamond.
+    "mathtext.fontset": "cm",
     "mathtext.fallback": "stix",
     "axes.unicode_minus": False,
 })

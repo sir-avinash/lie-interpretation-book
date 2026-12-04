@@ -324,5 +324,21 @@ s_{k+1} = A_k\,s_k + B_k\,\delta\tau_k, \qquad k = 0, \dots, N-1, \tag{11.9}
 </ul>
 </article><nav class="pager"><a class="prev" href="ch10.html"><span>Previous</span>10. Variational integrators and collocation</a><a class="next" href="ch12.html"><span>Next</span>12. Filtering on Lie groups</a></nav>
 </main>
+<script>
+// Play each animation only while it is on screen. The autoplay attribute already
+// covers browsers without script; this saves decoding work on long pages.
+(function () {
+  var videos = document.querySelectorAll("figure video.anim");
+  if (!videos.length || !("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var v = e.target;
+      if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { rootMargin: "200px 0px" });
+  videos.forEach(function (v) { io.observe(v); });
+})();
+</script>
 </body>
 </html>
