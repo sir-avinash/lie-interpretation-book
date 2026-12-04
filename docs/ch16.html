@@ -634,5 +634,21 @@ c100.7 8.3 195.3 44 280 108 55.3 42 101.7 93 139 153l9 14c2.7-4 5.7-8.7 9-14
 </ul>
 </article><nav class="pager"><a class="prev" href="ch15.html"><span>Previous</span>15. Case study: a quadrotor with a cable-suspended load</a><a class="next" href="ch17.html"><span>Next</span>17. Case study: legged robots</a></nav>
 </main>
+<script>
+// Play each animation only while it is on screen. The autoplay attribute already
+// covers browsers without script; this saves decoding work on long pages.
+(function () {
+  var videos = document.querySelectorAll("figure video.anim");
+  if (!videos.length || !("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var v = e.target;
+      if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { rootMargin: "200px 0px" });
+  videos.forEach(function (v) { io.observe(v); });
+})();
+</script>
 </body>
 </html>

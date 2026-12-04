@@ -187,6 +187,22 @@ PAGE = """<!doctype html>
 <main>
 {main}
 </main>
+<script>
+// Play each animation only while it is on screen. The autoplay attribute already
+// covers browsers without script; this saves decoding work on long pages.
+(function () {{
+  var videos = document.querySelectorAll("figure video.anim");
+  if (!videos.length || !("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {{
+    entries.forEach(function (e) {{
+      var v = e.target;
+      if (e.isIntersecting) {{ var p = v.play(); if (p && p.catch) p.catch(function () {{}}); }}
+      else if (!v.paused) v.pause();
+    }});
+  }}, {{ rootMargin: "200px 0px" }});
+  videos.forEach(function (v) {{ io.observe(v); }});
+}})();
+</script>
 </body>
 </html>
 """

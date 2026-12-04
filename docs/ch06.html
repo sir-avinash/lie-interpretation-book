@@ -359,5 +359,21 @@ f R e_3 \;&amp;\leftarrow\; \big(F_L\cdot q + m_Q l\,\|\dot q\|^2\big)\,q \;+\; 
 </ul>
 </article><nav class="pager"><a class="prev" href="ch05.html"><span>Previous</span>5. Symbolic derivation</a><a class="next" href="ch07.html"><span>Next</span>7. Variation-based linearization and LQR</a></nav>
 </main>
+<script>
+// Play each animation only while it is on screen. The autoplay attribute already
+// covers browsers without script; this saves decoding work on long pages.
+(function () {
+  var videos = document.querySelectorAll("figure video.anim");
+  if (!videos.length || !("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var v = e.target;
+      if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { rootMargin: "200px 0px" });
+  videos.forEach(function (v) { io.observe(v); });
+})();
+</script>
 </body>
 </html>

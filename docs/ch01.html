@@ -234,5 +234,21 @@ M347 1759 V0 H263 V1759 v0 v1759 h84z"/></svg></span></span></span><span class="
 </ul>
 </article><nav class="pager"><span></span><a class="next" href="ch02.html"><span>Next</span>2. The manifolds robots live on</a></nav>
 </main>
+<script>
+// Play each animation only while it is on screen. The autoplay attribute already
+// covers browsers without script; this saves decoding work on long pages.
+(function () {
+  var videos = document.querySelectorAll("figure video.anim");
+  if (!videos.length || !("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var v = e.target;
+      if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { rootMargin: "200px 0px" });
+  videos.forEach(function (v) { io.observe(v); });
+})();
+</script>
 </body>
 </html>

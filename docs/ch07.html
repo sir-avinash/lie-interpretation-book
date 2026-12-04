@@ -318,5 +318,21 @@ M1001 80h400000v40h-400000z"/></svg></span></span></span><span class="vlist-s">â
 </ul>
 </article><nav class="pager"><a class="prev" href="ch06.html"><span>Previous</span>6. Tracking control and almost-global stability</a><a class="next" href="ch08.html"><span>Next</span>8. Robust, adaptive and safety-critical control</a></nav>
 </main>
+<script>
+// Play each animation only while it is on screen. The autoplay attribute already
+// covers browsers without script; this saves decoding work on long pages.
+(function () {
+  var videos = document.querySelectorAll("figure video.anim");
+  if (!videos.length || !("IntersectionObserver" in window)) return;
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (e) {
+      var v = e.target;
+      if (e.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { rootMargin: "200px 0px" });
+  videos.forEach(function (v) { io.observe(v); });
+})();
+</script>
 </body>
 </html>
