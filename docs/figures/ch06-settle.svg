@@ -1581,7 +1581,7 @@ z
      </g>
      <g id="text_16">
       <!-- $\mathdefault{10^{-3}}$ -->
-      <g style="fill: #1a1a1a" transform="translate(450.294984 189.02) scale(0.09 -0.09)">
+      <g style="fill: #1a1a1a" transform="translate(450.024984 189.02) scale(0.09 -0.09)">
        <defs>
         <path id="SourceSans3-Regular-5de" d="M 218 1914 
 L 218 2310 
@@ -1591,10 +1591,10 @@ L 218 1914
 z
 " transform="scale(0.015625)"/>
        </defs>
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-5de" transform="translate(100.250293 34.5) scale(0.7)"/>
-       <use xlink:href="#SourceSans3-Regular-4ba" transform="translate(135.040259 34.5) scale(0.7)"/>
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-5de" transform="translate(103.404193 41.5) scale(0.7)"/>
+       <use xlink:href="#SourceSans3-Regular-4ba" transform="translate(138.194159 41.5) scale(0.7)"/>
       </g>
      </g>
     </g>
@@ -1606,11 +1606,11 @@ z
      </g>
      <g id="text_17">
       <!-- $\mathdefault{10^{-2}}$ -->
-      <g style="fill: #1a1a1a" transform="translate(417.102225 189.02) scale(0.09 -0.09)">
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-5de" transform="translate(100.250293 34.5) scale(0.7)"/>
-       <use xlink:href="#SourceSans3-Regular-4b9" transform="translate(135.040259 34.5) scale(0.7)"/>
+      <g style="fill: #1a1a1a" transform="translate(416.832225 189.02) scale(0.09 -0.09)">
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-5de" transform="translate(103.404193 41.5) scale(0.7)"/>
+       <use xlink:href="#SourceSans3-Regular-4b9" transform="translate(138.194159 41.5) scale(0.7)"/>
       </g>
      </g>
     </g>
@@ -1622,11 +1622,11 @@ z
      </g>
      <g id="text_18">
       <!-- $\mathdefault{10^{-1}}$ -->
-      <g style="fill: #1a1a1a" transform="translate(383.909466 189.02) scale(0.09 -0.09)">
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.326562)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.326562)"/>
-       <use xlink:href="#SourceSans3-Regular-5de" transform="translate(100.250293 34.342187) scale(0.7)"/>
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(135.040259 34.342187) scale(0.7)"/>
+      <g style="fill: #1a1a1a" transform="translate(383.639466 189.02) scale(0.09 -0.09)">
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.052953)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.052953)"/>
+       <use xlink:href="#SourceSans3-Regular-5de" transform="translate(103.404193 41.342187) scale(0.7)"/>
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(138.194159 41.342187) scale(0.7)"/>
       </g>
      </g>
     </g>
@@ -1638,10 +1638,10 @@ z
      </g>
      <g id="text_19">
       <!-- $\mathdefault{10^{0}}$ -->
-      <g style="fill: #1a1a1a" transform="translate(352.291708 189.02) scale(0.09 -0.09)">
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(100.250293 34.5) scale(0.7)"/>
+      <g style="fill: #1a1a1a" transform="translate(352.021708 189.02) scale(0.09 -0.09)">
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(103.404193 41.5) scale(0.7)"/>
       </g>
      </g>
     </g>
@@ -1653,10 +1653,10 @@ z
      </g>
      <g id="text_20">
       <!-- $\mathdefault{10^{1}}$ -->
-      <g style="fill: #1a1a1a" transform="translate(319.098949 189.02) scale(0.09 -0.09)">
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.326562)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.326562)"/>
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(100.250293 34.342187) scale(0.7)"/>
+      <g style="fill: #1a1a1a" transform="translate(318.828949 189.02) scale(0.09 -0.09)">
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.052953)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.052953)"/>
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(103.404193 41.342187) scale(0.7)"/>
       </g>
      </g>
     </g>
@@ -1668,10 +1668,10 @@ z
      </g>
      <g id="text_21">
       <!-- $\mathdefault{10^{2}}$ -->
-      <g style="fill: #1a1a1a" transform="translate(285.90619 189.02) scale(0.09 -0.09)">
-       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.484375)"/>
-       <use xlink:href="#SourceSans3-Regular-4b9" transform="translate(100.250293 34.5) scale(0.7)"/>
+      <g style="fill: #1a1a1a" transform="translate(285.63619 189.02) scale(0.09 -0.09)">
+       <use xlink:href="#SourceSans3-Regular-4b8" transform="translate(0 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-4b7" transform="translate(49.699951 0.210766)"/>
+       <use xlink:href="#SourceSans3-Regular-4b9" transform="translate(103.404193 41.5) scale(0.7)"/>
       </g>
      </g>
     </g>
