@@ -1,5 +1,9 @@
 # A Manifold Introduction to Robotics and Control
 
+**Avinash Siravuru, Prasanth Kotaru and Koushil Sreenath**
+
+Read it at <https://sir-avinash.github.io/lie-interpretation-book/>, or download the [PDF](https://sir-avinash.github.io/lie-interpretation-book/book.pdf).
+
 A textbook on coordinate-free modeling, control, estimation and optimization for robots whose configurations live on manifolds: $\mathrm{SO}(3)$, $S^2$, $\mathrm{SE}(3)$ and their products.
 
 It consolidates a body of research on geometric mechanics and control into one exposition with one notation, written for advanced undergraduates through PhD students in robotics and control. No differential geometry is assumed.
@@ -98,3 +102,22 @@ The build fails on a broken cross-reference, a duplicate label, a missing figure
 ## Contributing a chapter
 
 Read `AUTHORING.md`, then `chapters/ch01_why_coordinate_free.md` as the worked example.
+
+## How to cite
+
+If this book helps your work, please cite it:
+
+> Avinash Siravuru, Prasanth Kotaru and Koushil Sreenath. 2026. *A Manifold Introduction to Robotics and Control: Coordinate-free modeling, control, estimation and optimization*. https://sir-avinash.github.io/lie-interpretation-book/
+
+```bibtex
+@book{siravuru2026manifold,
+  title  = {{A Manifold Introduction to Robotics and Control:
+            Coordinate-free modeling, control, estimation and optimization}},
+  author = {Avinash Siravuru and Prasanth Kotaru and Koushil Sreenath},
+  year   = {2026},
+  url    = {https://sir-avinash.github.io/lie-interpretation-book/},
+  note   = {Online textbook}
+}
+```
+
+`CITATION.cff` holds the same entry, so GitHub's "Cite this repository" button gives it too.

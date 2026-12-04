@@ -1,5 +1,8 @@
 title = "A Manifold Introduction to Robotics and Control"
 subtitle = "Coordinate-free modeling, control, estimation and optimization"
+authors = ["Avinash Siravuru", "Prasanth Kotaru", "Koushil Sreenath"]
+year = 2026
+url = "https://sir-avinash.github.io/lie-interpretation-book/"
 repo = "sir-avinash/lie-interpretation-book"
 index = "chapters/index.md"
 

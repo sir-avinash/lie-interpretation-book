@@ -84,6 +84,8 @@ h3 { font-size: 1.02rem; margin: 2rem 0 0.5rem; }
 p { margin: 0 0 0.95rem; }
 .assets, .subtitle { font-family: var(--sans); font-size: 0.82rem; color: var(--muted); }
 .subtitle { font-size: 1rem; }
+.authors { font-size: 1.05rem; margin-top: 0.4rem; }
+.citation { font-size: 0.95rem; }
 article > p:first-of-type::first-line { font-variant-caps: normal; }
 strong { font-weight: 600; }
 ul, ol { padding-left: 1.4rem; }

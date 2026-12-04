@@ -75,6 +75,25 @@ def esc(s: str) -> str:
     return html.escape(s, quote=True)
 
 
+
+def author_line(authors):
+    """'A', 'A and B', 'A, B and C'."""
+    return authors[0] if len(authors) == 1 else ", ".join(authors[:-1]) + " and " + authors[-1]
+
+
+def citation(cfg):
+    """Plain-text and BibTeX citations built from book.toml (authors, year, url)."""
+    authors, year = cfg["authors"], cfg.get("year", "")
+    url = cfg.get("url", f'https://github.com/{cfg["repo"]}')
+    title = cfg["title"] + (": " + cfg["subtitle"] if cfg.get("subtitle") else "")
+    plain = f"{esc(author_line(authors))}. {year}. <em>{esc(title)}</em>. <a href=\"{esc(url)}\">{esc(url)}</a>"
+    key = re.sub(r"[^a-z]", "", authors[0].split()[-1].lower()) + str(year) + re.sub(r"[^a-z]", "", next(
+        (w for w in cfg["title"].lower().split() if w not in {"a", "an", "the", "on", "of", "to"}), "book"))
+    title_bib = cfg["title"] + (":\n            " + cfg["subtitle"] if cfg.get("subtitle") else "")
+    bib = (f"@book{{{key},\n  title  = {{{{{title_bib}}}}},\n  author = {{{' and '.join(authors)}}},\n"
+           f"  year   = {{{year}}},\n  url    = {{{url}}},\n  note   = {{Online textbook}}\n}}")
+    return plain, bib
+
 def inline_md(text: str, macros_path: Path, tmp: Path) -> str:
     """Render a one-line Markdown string (titles, summaries) to inline HTML."""
     proc = subprocess.run(
@@ -285,13 +304,20 @@ def main() -> None:
             else:
                 rows.append(f'<li class="planned"><span class="n">{ch["num"]}</span>{esc(ch["title"])}<em>planned</em></li>')
         toc.append(f'<h3>{esc(part["title"])}</h3><ol class="toc">{"".join(rows)}</ol>')
+    authors_html = cite_html = ""
+    if cfg.get("authors"):
+        authors_html = f'<p class="authors">{esc(author_line(cfg["authors"]))}</p>'
+        plain, bib = citation(cfg)
+        cite_html = (f'<h2 id="cite">How to cite</h2><p>If this book helps your work, please cite it:</p>'
+                     f'<p class="citation">{plain}</p><pre><code>{esc(bib)}</code></pre>')
     landing = (
         f'<article class="landing"><header class="chapter-head"><h1>{book_title}</h1>'
         f'<p class="subtitle">{esc(cfg.get("subtitle", ""))}</p>'
+        f'{authors_html}'
         f'<p class="assets"><a href="book.pdf" download>Download the book as PDF</a> · '
         f'<a href="book.html">Read as a single page</a> · '
         f'<a href="https://github.com/{cfg["repo"]}">Source on GitHub</a></p></header>'
-        f'{intro}<h2 id="contents">Contents</h2>{"".join(toc)}</article>')
+        f'{intro}<h2 id="contents">Contents</h2>{"".join(toc)}{cite_html}</article>')
     (OUT / "index.html").write_text(PAGE.format(
         title=book_title, book_title=book_title, body_class="landing-page",
         nav=nav_html(cfg, chapters, None), main=landing), encoding="utf-8")
@@ -304,7 +330,7 @@ def main() -> None:
     (OUT / "book.html").write_text(PAGE.format(
         title=book_title, book_title=book_title, body_class="single-page",
         nav=nav_html(cfg, chapters, None),
-        main=f'<header class="chapter-head book-title"><h1>{book_title}</h1></header>{whole}'), encoding="utf-8")
+        main=f'<header class="chapter-head book-title"><h1>{book_title}</h1><p class="subtitle">{esc(cfg.get("subtitle", ""))}</p>{authors_html}</header>{whole}'), encoding="utf-8")
 
     # Every referenced figure must exist.
     missing = set()
