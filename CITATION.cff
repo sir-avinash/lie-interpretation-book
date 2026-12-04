@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+message: "If this book helps your work, please cite it as below."
+title: "A Manifold Introduction to Robotics and Control: Coordinate-free modeling, control, estimation and optimization"
+type: software
+authors:
+  - given-names: Avinash
+    family-names: Siravuru
+  - given-names: Prasanth
+    family-names: Kotaru
+  - given-names: Koushil
+    family-names: Sreenath
+url: "https://sir-avinash.github.io/lie-interpretation-book/"
+repository-code: "https://github.com/sir-avinash/lie-interpretation-book"
+preferred-citation:
+  type: book
+  title: "A Manifold Introduction to Robotics and Control: Coordinate-free modeling, control, estimation and optimization"
+  authors:
+    - given-names: Avinash
+      family-names: Siravuru
+    - given-names: Prasanth
+      family-names: Kotaru
+    - given-names: Koushil
+      family-names: Sreenath
+  year: 2026
+  url: "https://sir-avinash.github.io/lie-interpretation-book/"
+  notes: "Online textbook"
